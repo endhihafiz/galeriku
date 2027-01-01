@@ -133,9 +133,9 @@ adb push seed/foto-11.png seed/foto-12.png /sdcard/Pictures/Screenshots/ >/dev/n
 adb shell cmd content call --uri content://media --method scan_volume --arg external_primary || true
 for i in $(seq 1 20); do
   sleep 3
-  N=$(adb shell content query --uri content://media/external/images/media --projection _id 2>/dev/null | grep -c "Row:" || true)
-  echo "media terindeks (gambar): $N"
-  [ "${N:-0}" -gt 5 ] && break
+  N=$(adb shell content query --uri content://media/external/images/media --projection _display_name 2>/dev/null | grep -c "foto-" || true)
+  echo "foto seed terindeks: $N"
+  [ "${N:-0}" -ge 12 ] && break
   adb shell cmd content call --uri content://media --method scan_volume --arg external_primary || true
 done
 
@@ -179,7 +179,7 @@ tap_el text "Lainnya" akhir || true; shot 09-lainnya-terang 1
 swipe_up;                            shot 10-lainnya-bawah-terang 0
 
 echo "=== duplikat / file besar / brankas ==="
-if tap_el text "Duplikat"; then shot 11-duplikat 4; back; fi
+if tap_el text "Duplikat"; then tap_el text "Pindai duplikat" || true; shot 11-duplikat 5; back; fi
 swipe_up
 if tap_el text "File besar"; then shot 12-file-besar 2; back; fi
 swipe_down; swipe_down
