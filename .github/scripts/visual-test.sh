@@ -5,8 +5,19 @@ cd "$(dirname "$0")/../.."
 mkdir -p screenshots dumps seed
 PKG=com.endhito.galeriku
 
+dismiss_anr() {
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || true
+  if grep -q "isn't responding" /tmp/dump.xml 2>/dev/null; then
+    echo "menutup dialog ANR"
+    tap_el text "Wait" || tap_el text "Close app" || true
+    sleep 2
+  fi
+}
+
 shot() {
   sleep "${2:-1}"
+  dismiss_anr
   adb exec-out screencap -p > "screenshots/$1.png" || true
   adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || true
   adb pull /sdcard/window_dump.xml "dumps/$1.xml" >/dev/null 2>&1 || true
@@ -119,11 +130,8 @@ adb push seed/foto-11.png seed/foto-12.png /sdcard/Pictures/Screenshots/ >/dev/n
 [ -f seed/foto-besar.jpg ] && adb push seed/foto-besar.jpg /sdcard/DCIM/Camera/ >/dev/null
 [ -f seed/video-01.mp4 ] && adb push seed/video-01.mp4 /sdcard/DCIM/Camera/ >/dev/null
 [ -f seed/video-02.mp4 ] && adb push seed/video-02.mp4 /sdcard/Pictures/GaleriKuUji/ >/dev/null
-for f in /sdcard/Pictures/GaleriKuUji/* /sdcard/DCIM/Camera/* /sdcard/Pictures/Screenshots/*; do
-  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$f" >/dev/null 2>&1 || true
-done
 adb shell cmd content call --uri content://media --method scan_volume --arg external_primary || true
-for i in 1 2 3 4 5 6; do
+for i in $(seq 1 20); do
   sleep 3
   N=$(adb shell content query --uri content://media/external/images/media --projection _id 2>/dev/null | grep -c "Row:" || true)
   echo "media terindeks (gambar): $N"
