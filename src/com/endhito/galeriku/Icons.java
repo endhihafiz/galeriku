@@ -163,6 +163,11 @@ final class Icons {
                     c.drawCircle(12, 12, 1.7f, fl);
                     c.drawCircle(19, 12, 1.7f, fl);
                     break;
+                case "more_vert":
+                    c.drawCircle(12, 5, 1.7f, fl);
+                    c.drawCircle(12, 12, 1.7f, fl);
+                    c.drawCircle(12, 19, 1.7f, fl);
+                    break;
                 case "search":
                     c.drawCircle(10.8f, 10.8f, 6.3f, st);
                     c.drawLine(15.6f, 15.6f, 20.5f, 20.5f, st);
