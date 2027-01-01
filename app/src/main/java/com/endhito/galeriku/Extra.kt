@@ -133,6 +133,28 @@ fun EditorScreen(st: AppState, item: MediaItem, onDone: () -> Unit) {
     var offsetPct by remember { mutableStateOf(0f) }
     var saving by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    var brightness by remember { mutableStateOf(0f) }
+    var contrast by remember { mutableStateOf(0f) }
+    var saturation by remember { mutableStateOf(0f) }
+    val adjusted = brightness != 0f || contrast != 0f || saturation != 0f
+    fun colorMatrix(): android.graphics.ColorMatrix {
+        val m = android.graphics.ColorMatrix()
+        val sat = android.graphics.ColorMatrix(); sat.setSaturation(1f + saturation / 100f)
+        m.postConcat(sat)
+        val c = 1f + contrast / 100f
+        val t = (1f - c) * 128f + brightness * 1.28f
+        m.postConcat(android.graphics.ColorMatrix(floatArrayOf(
+            c,0f,0f,0f,t, 0f,c,0f,0f,t, 0f,0f,c,0f,t, 0f,0f,0f,1f,0f)))
+        return m
+    }
+    fun applyAdjustments(bmp: Bitmap): Bitmap {
+        if (!adjusted) return bmp
+        val out = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint().apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(colorMatrix()) }
+        canvas.drawBitmap(bmp, 0f, 0f, paint); return out
+    }
     LaunchedEffect(item.key()) {
         bitmap = withContext(Dispatchers.IO) { decodeScaled(ctx, item, 4096) } }
     fun push(new: Bitmap) {
@@ -149,11 +171,11 @@ fun EditorScreen(st: AppState, item: MediaItem, onDone: () -> Unit) {
         return Bitmap.createBitmap(bmp, x, y, w, h)
     }
     androidx.activity.compose.BackHandler {
-        if (history.isNotEmpty()) confirmDiscard = true else onDone() }
+        if (history.isNotEmpty() || adjusted || ratio != null) confirmDiscard = true else onDone() }
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (history.isNotEmpty()) confirmDiscard = true else onDone() }) {
+            IconButton(onClick = { if (history.isNotEmpty() || adjusted || ratio != null) confirmDiscard = true else onDone() }) {
                 Icon(Icons.Filled.Close, "Tutup", tint = Color.White) }
             Text("Edit foto", color = Color.White, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f))
@@ -163,7 +185,7 @@ fun EditorScreen(st: AppState, item: MediaItem, onDone: () -> Unit) {
                 Icon(Icons.AutoMirrored.Filled.Undo, "Urungkan",
                     tint = if (history.isNotEmpty()) Color.White else Color.Gray) }
             Button(onClick = {
-                val bmp = applyCrop() ?: return@Button
+                val bmp = applyCrop()?.let { applyAdjustments(it) } ?: return@Button
                 saving = true
                 scope.launch { val ok = withContext(Dispatchers.IO) { saveEdited(ctx, item, bmp) }
                     saving = false
@@ -179,7 +201,9 @@ fun EditorScreen(st: AppState, item: MediaItem, onDone: () -> Unit) {
             val bmp = bitmap
             if (bmp == null) CircularProgressIndicator()
             else Image(bmp.asImageBitmap(), item.name, Modifier.fillMaxSize().padding(16.dp),
-                contentScale = ContentScale.Fit)
+                contentScale = ContentScale.Fit,
+                colorFilter = if (adjusted) androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                    androidx.compose.ui.graphics.ColorMatrix(colorMatrix().array)) else null)
         }
         Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -194,12 +218,17 @@ fun EditorScreen(st: AppState, item: MediaItem, onDone: () -> Unit) {
                             labelColor = Color.White, selectedLabelColor = Color.Black,
                             selectedContainerColor = Color.White)) }
             }
+            AdjustSlider("Kecerahan", brightness) { brightness = it }
+            AdjustSlider("Kontras", contrast) { contrast = it }
+            AdjustSlider("Saturasi", saturation) { saturation = it }
             if (ratio != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Geser crop", color = Color.White, fontSize = 13.sp)
                 Slider(offsetPct, { offsetPct = it }, valueRange = -100f..100f,
                     modifier = Modifier.weight(1f)) }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
-                EditorBtn(Icons.Filled.RotateRight, "Putar") {
+                EditorBtn(Icons.Filled.RotateLeft, "Putar kiri") {
+                    bitmap?.let { push(transform(it, -90f, false, false)) } }
+                EditorBtn(Icons.Filled.RotateRight, "Putar kanan") {
                     bitmap?.let { push(transform(it, 90f, false, false)) } }
                 EditorBtn(Icons.Filled.Flip, "Balik H") {
                     bitmap?.let { push(transform(it, 0f, true, false)) } }
@@ -207,7 +236,8 @@ fun EditorScreen(st: AppState, item: MediaItem, onDone: () -> Unit) {
                     bitmap?.let { push(transform(it, 0f, false, true)) } }
                 EditorBtn(Icons.Filled.RestartAlt, "Atur ulang") {
                     scope.launch { bitmap = withContext(Dispatchers.IO) {
-                        decodeScaled(ctx, item, 4096) }; history = emptyList(); ratio = null } }
+                        decodeScaled(ctx, item, 4096) }; history = emptyList(); ratio = null
+                        brightness = 0f; contrast = 0f; saturation = 0f } }
             }
             Text("Foto asli tidak diubah; hasil disimpan sebagai salinan baru.",
                 color = Color.White.copy(0.7f), fontSize = 12.sp)
@@ -220,6 +250,15 @@ fun EditorScreen(st: AppState, item: MediaItem, onDone: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
             Text("Buang") } },
         dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Lanjut edit") } })
+}
+@Composable
+fun AdjustSlider(label: String, value: Float, onChange: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White, fontSize = 13.sp, modifier = Modifier.width(76.dp))
+        Slider(value, onChange, valueRange = -60f..60f, modifier = Modifier.weight(1f))
+        Text("${value.toInt()}", color = Color.White, fontSize = 12.sp,
+            modifier = Modifier.width(32.dp))
+    }
 }
 @Composable
 fun RowScope.EditorBtn(icon: androidx.compose.ui.graphics.vector.ImageVector,
