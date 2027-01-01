@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +23,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,7 +37,8 @@ import java.io.File
 import kotlin.math.abs
 
 @Composable
-fun MainScaffold(st: AppState, reload: () -> Unit, onDeleteSelected: (List<MediaItem>) -> Unit) {
+fun MainScaffold(st: AppState, reload: () -> Unit, onDeleteSelected: (List<MediaItem>) -> Unit,
+                 onTrashSelected: (List<MediaItem>) -> Unit = {}) {
     val ctx = LocalContext.current
     androidx.activity.compose.BackHandler(st.sub != null || st.albumFilter != null ||
         st.selection.isNotEmpty() || st.query.isNotEmpty()) {
@@ -48,9 +52,11 @@ fun MainScaffold(st: AppState, reload: () -> Unit, onDeleteSelected: (List<Media
     Scaffold(
         bottomBar = {
             if (st.sub == null) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                val haptic = LocalHapticFeedback.current
                 Tab.entries.forEach { tab ->
                     NavigationBarItem(selected = st.tab == tab && st.albumFilter == null,
-                        onClick = { st.tab = tab; st.albumFilter = null; st.selection = emptySet() },
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            st.tab = tab; st.albumFilter = null; st.selection = emptySet() },
                         icon = { Icon(if (st.tab == tab && st.albumFilter == null) tab.iconSelected else tab.icon, tab.label, Modifier.size(24.dp)) }, label = { Text(tab.label) })
                 }
             }
@@ -71,7 +77,7 @@ fun MainScaffold(st: AppState, reload: () -> Unit, onDeleteSelected: (List<Media
             AnimatedVisibility(st.selection.isNotEmpty() && st.sub == null,
                 Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
-                SelectionBar(st, onDeleteSelected)
+                SelectionBar(st, onDeleteSelected, onTrashSelected)
             }
         }
     }
@@ -112,51 +118,108 @@ fun GalleryScreen(st: AppState, reload: () -> Unit) {
             Spacer(Modifier.width(8.dp))
         }
         OutlinedTextField(st.query, { st.query = it }, Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp), placeholder = { Text("Cari foto, video, album...") },
+            .padding(horizontal = 16.dp), placeholder = { Text("Cari foto, video, album...", maxLines = 1, softWrap = false) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = { if (st.query.isNotEmpty()) IconButton(onClick = { st.query = "" }) {
                 Icon(Icons.Filled.Close, "Hapus pencarian") } },
             singleLine = true, shape = RoundedCornerShape(28.dp))
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Baris chip bisa digeser menyamping: di layar sempit / font besar
+        // chip terakhir tidak terjepit sampai teksnya membungkus vertikal.
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val chips: List<Pair<String, ImageVector?>> = listOf("Semua" to null, "Foto" to Icons.Filled.Image,
                 "Video" to Icons.Filled.Videocam, "Favorit" to Icons.Filled.Favorite)
             chips.forEachIndexed { i, (label, icon) ->
                 FilterChip(selected = st.filter == i, onClick = { st.filter = i },
-                    label = { Text(label) },
+                    label = { Text(label, maxLines = 1, softWrap = false) },
                     leadingIcon = icon?.let { { Icon(it, null, Modifier.size(18.dp)) } })
             }
         }
+        if (st.limitedAccess) {
+            val ctx = LocalContext.current
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Akses terbatas: hanya foto/video pilihan yang tampil.",
+                        Modifier.weight(1f), fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    TextButton(onClick = {
+                        val i = android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + ctx.packageName))
+                        ctx.startActivity(i) }) { Text("Kelola") }
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
+        val visibleItems = remember(st.all, st.query, st.filter, st.sortMode, st.tab,
+            st.albumFilter, st.hidden, st.favourites) { st.visible() }
         if (st.loading) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
             CircularProgressIndicator() }
-        else MediaGrid(st, st.visible(), Modifier.weight(1f), onRefresh = reload)
+        else MediaGrid(st, visibleItems, Modifier.weight(1f), onRefresh = reload,
+            emptyTitle = when {
+                st.query.isNotBlank() -> "Tidak ketemu"
+                st.tab == Tab.Favorit || st.filter == 3 -> "Belum ada favorit"
+                else -> "Tidak ada media" },
+            emptyBody = when {
+                st.query.isNotBlank() -> "Tidak ada yang cocok dengan \"${st.query}\". Coba kata lain, nama album, atau bulan."
+                st.tab == Tab.Favorit || st.filter == 3 ->
+                    "Ketuk hati pada foto/video untuk menyimpannya di sini."
+                else -> "Foto dan video yang cocok akan muncul di sini." })
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun MediaGrid(st: AppState, items: List<MediaItem>, modifier: Modifier = Modifier,
               onRefresh: (() -> Unit)? = null, grouped: Boolean = true,
+              emptyTitle: String = "Tidak ada media",
+              emptyBody: String = "Foto dan video yang cocok akan muncul di sini.",
               onItemClick: ((List<MediaItem>, Int) -> Unit)? = null) {
     if (items.isEmpty()) {
-        EmptyState(Icons.Filled.PhotoLibrary, "Tidak ada media",
-            "Foto dan video yang cocok akan muncul di sini.", modifier)
+        EmptyState(Icons.Filled.PhotoLibrary, emptyTitle, emptyBody, modifier)
         return
     }
-    val groups: List<Pair<String, List<MediaItem>>> = if (grouped) items.groupBy { dateLabel(it.dateAdded) }.entries.map { it.key to it.value }
-        else listOf("" to items)
+    // Kelompok tanggal hanya masuk akal untuk urutan tanggal.
+    val useGroups = grouped && st.sortMode < 2
+    val groups: List<Pair<String, List<MediaItem>>> = remember(items, useGroups) {
+        if (useGroups) items.groupBy { dateLabel(it.dateAdded) }.entries.map { it.key to it.value }
+        else listOf("" to items) }
+    val indexByKey = remember(items) { items.mapIndexed { i, it -> it.key() to i }.toMap() }
     var pinchAccum by remember { mutableStateOf(1f) }
-    LazyVerticalGrid(GridCells.Fixed(st.columns), modifier
+    val gridState = androidx.compose.runtime.saveable.rememberSaveable(
+        saver = LazyGridState.Saver) { LazyGridState() }
+    val haptic = LocalHapticFeedback.current
+    val grid: @Composable () -> Unit = {
+    LazyVerticalGrid(GridCells.Fixed(st.columns),
+        (if (onRefresh != null) Modifier.fillMaxSize() else modifier)
+        // Cubit dua jari saja untuk ubah kolom. detectTransformGestures
+        // menelan geseran satu jari sehingga grid tidak bisa di-scroll,
+        // jadi di sini event hanya di-consume saat 2 jari menempel.
         .pointerInput(Unit) {
-            detectTransformGestures { _, _, zoom, _ ->
-                pinchAccum *= zoom
-                if (pinchAccum > 1.25f && st.columns > 2) {
-                    st.columns--; st.prefs.columns = st.columns; pinchAccum = 1f }
-                if (pinchAccum < 0.8f && st.columns < 5) {
-                    st.columns++; st.prefs.columns = st.columns; pinchAccum = 1f }
+            awaitPointerEventScope {
+                var prevDist = 0f
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.size >= 2) {
+                        val dist = (pressed[0].position - pressed[1].position).getDistance()
+                        if (prevDist > 0f && dist > 0f) {
+                            pinchAccum *= dist / prevDist
+                            if (pinchAccum > 1.25f && st.columns > 2) {
+                                st.columns--; st.prefs.columns = st.columns; pinchAccum = 1f }
+                            if (pinchAccum < 0.8f && st.columns < 5) {
+                                st.columns++; st.prefs.columns = st.columns; pinchAccum = 1f }
+                        }
+                        prevDist = dist
+                        pressed.forEach { it.consume() }
+                    } else prevDist = 0f
+                }
             }
         },
+        state = gridState,
         contentPadding = PaddingValues(6.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -166,19 +229,31 @@ fun MediaGrid(st: AppState, items: List<MediaItem>, modifier: Modifier = Modifie
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 6.dp))
             }
-            itemsIndexed(group, key = { _, it -> it.key() }) { index, item ->
-                val globalIndex = items.indexOf(item)
+            itemsIndexed(group, key = { _, it -> it.key() }) { _, item ->
+                val globalIndex = indexByKey[item.key()] ?: 0
                 MediaTile(st, item,
                     onClick = {
-                        if (st.selection.isNotEmpty()) toggleSelect(st, item)
+                        if (st.selection.isNotEmpty()) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            toggleSelect(st, item) }
                         else if (onItemClick != null) onItemClick(items, globalIndex)
                         else st.openViewer(items, globalIndex)
                     },
-                    onLongClick = { toggleSelect(st, item) })
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        toggleSelect(st, item) })
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(72.dp)) }
-    }
+    } }
+    if (onRefresh != null) {
+        var refreshing by remember { mutableStateOf(false) }
+        LaunchedEffect(st.loading) { if (!st.loading) refreshing = false }
+        PullToRefreshBox(isRefreshing = refreshing,
+            onRefresh = { refreshing = true; onRefresh() }, modifier = modifier) {
+            Box(Modifier.fillMaxSize()) { grid() }
+        }
+    } else grid()
 }
 
 fun toggleSelect(st: AppState, item: MediaItem) {
@@ -196,7 +271,7 @@ fun MediaTile(st: AppState, item: MediaItem, onClick: () -> Unit, onLongClick: (
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         AsyncImage(
-            model = ImageRequest.Builder(ctx).data(item.uri).size(400)
+            model = ImageRequest.Builder(ctx).data(item.uri).size(when (st.columns) { 2 -> 800; 3 -> 560; else -> 400 })
                 .decoderFactory(VideoFrameDecoder.Factory()).crossfade(true).build(),
             contentDescription = item.name, contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize())
@@ -231,16 +306,42 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
 }
 
 @Composable
-fun SelectionBar(st: AppState, onDelete: (List<MediaItem>) -> Unit) {
+fun VaultChoiceDialog(count: Int, onDismiss: () -> Unit, onCopy: () -> Unit, onMove: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.Lock, null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text("Masuk brankas") },
+        text = { Text("$count item akan disalin ke brankas setelah diverifikasi. " +
+            "Pindah juga memasukkan aslinya ke sampah (bisa dipulihkan 30 hari).") },
+        confirmButton = { Button(onClick = onCopy) { Text("Salin saja") } },
+        dismissButton = { Row {
+            TextButton(onClick = onMove) { Text("Pindah") }
+            TextButton(onClick = onDismiss) { Text("Batal") } } })
+}
+
+@Composable
+fun SelectionBar(st: AppState, onDelete: (List<MediaItem>) -> Unit,
+                 onTrash: (List<MediaItem>) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val selectedItems = st.all.filter { it.key() in st.selection }
+    var vaultChoice by remember { mutableStateOf(false) }
+    if (vaultChoice) VaultChoiceDialog(selectedItems.size,
+        onDismiss = { vaultChoice = false },
+        onCopy = { vaultChoice = false
+            scope.launch { val ok = withContext(Dispatchers.IO) { Vault.copyIn(ctx, selectedItems) }
+                st.snackbar = Pair("${ok.size} item disalin ke brankas", null)
+                st.selection = emptySet() } },
+        onMove = { vaultChoice = false
+            scope.launch { val ok = withContext(Dispatchers.IO) { Vault.copyIn(ctx, selectedItems) }
+                if (ok.isNotEmpty()) onTrash(ok)
+                st.snackbar = Pair("${ok.size} item dipindah ke brankas", null)
+                st.selection = emptySet() } })
     Surface(Modifier.fillMaxWidth().padding(12.dp), RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
         Column(Modifier.padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { st.selection = emptySet() }) { Icon(Icons.Filled.Close, "Batal") }
-                Text("${st.selection.size} dipilih", fontWeight = FontWeight.SemiBold,
+                Text("${st.selection.size} dipilih · ${fmtSize(selectedItems.sumOf { it.size })}", fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f))
                 TextButton(onClick = { st.selection = st.visible().map { it.key() }.toSet() }) {
                     Text("Pilih semua") }
@@ -249,10 +350,7 @@ fun SelectionBar(st: AppState, onDelete: (List<MediaItem>) -> Unit) {
                 ActionCell(Icons.Filled.Share, "Bagikan") { shareItems(ctx, selectedItems) }
                 ActionCell(Icons.Filled.Favorite, "Favorit") {
                     selectedItems.forEach { st.toggleFav(it) }; st.selection = emptySet() }
-                ActionCell(Icons.Filled.Lock, "Brankas") {
-                    scope.launch { val ok = withContext(Dispatchers.IO) { Vault.copyIn(ctx, selectedItems) }
-                        st.snackbar = Pair("${ok.size} item disalin ke brankas", null)
-                        st.selection = emptySet() } }
+                ActionCell(Icons.Filled.Lock, "Brankas") { vaultChoice = true }
                 ActionCell(Icons.Filled.Delete, "Hapus", MaterialTheme.colorScheme.error) {
                     onDelete(selectedItems) }
             }
@@ -317,7 +415,7 @@ fun AlbumScreen(st: AppState) {
                     Spacer(Modifier.height(8.dp))
                     Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
-                    Text("${items.size} item", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Text("${items.size} item · ${fmtSize(items.sumOf { it.size })}", color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp)
                 }
             }
@@ -393,8 +491,40 @@ fun LainnyaScreen(st: AppState) {
                     Switch(permDefault, { permDefault = it; st.prefs.deletePermanentDefault = it })
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            var autoplay by remember { mutableStateOf(st.prefs.videoAutoplay) }
+            var loop by remember { mutableStateOf(st.prefs.videoLoop) }
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface) {
+                Column {
+                    Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Putar video otomatis", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Switch(autoplay, { autoplay = it; st.prefs.videoAutoplay = it })
+                    }
+                    Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ulangi video", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Switch(loop, { loop = it; st.prefs.videoLoop = it })
+                    }
+                }
+            }
+            SectionLabel("Tentang")
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(40.dp),
+                        MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("GaleriKu", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Galeri foto & video offline. Tanpa internet, semua tetap di HP ini.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
-            Text("GaleriKu v2.0 · Kotlin + Compose · tanpa internet",
+            Text("GaleriKu v2.1 · Kotlin + Compose · tanpa internet",
                 Modifier.padding(horizontal = 20.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
