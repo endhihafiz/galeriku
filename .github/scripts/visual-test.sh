@@ -161,7 +161,6 @@ shot 01b-galeri-terisi 1
 
 echo "=== viewer foto + double-tap zoom ==="
 if tap_el desc "Foto "; then
-  adb shell input tap 540 1100; sleep 1
   shot 02-viewer-foto 0
   double_tap 540 1100
   shot 03-viewer-foto-zoom2x 0
@@ -204,7 +203,7 @@ adb shell cmd uimode night yes || true
 sleep 2
 tap_el text "Galeri" akhir || true;  shot 14-galeri-gelap 1
 tap_el desc "Foto " || true
-adb shell input tap 540 1100; sleep 1; shot 15-viewer-gelap 0
+shot 15-viewer-gelap 0
 tap_el desc "Hapus" akhir || true;  shot 15a-dialog-hapus-gelap 1
 tap_el text "Batal" || back
 double_tap 540 1100;                 shot 16-viewer-zoom-gelap 0
