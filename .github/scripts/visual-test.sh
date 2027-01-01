@@ -149,6 +149,15 @@ sleep 4
 shot 00-awal-terang 0
 tap_el text "Mulai" || true
 shot 01-galeri-terang 2
+for i in $(seq 1 25); do
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/window_dump.xml /tmp/dump.xml >/dev/null 2>&1 || true
+  grep -q 'content-desc="Foto foto-' /tmp/dump.xml && break
+  echo "menunggu media terindeks ($i)"
+  tap_el text "Muat ulang" || true
+  sleep 3
+done
+shot 01b-galeri-terisi 1
 
 echo "=== viewer foto + double-tap zoom ==="
 if tap_el desc "Foto "; then
