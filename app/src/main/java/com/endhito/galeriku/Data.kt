@@ -34,6 +34,10 @@ class Prefs(ctx: Context) {
     var deletePermanentDefault: Boolean
         get() = p.getBoolean("delete_permanent_default", false)
         set(v) { p.edit().putBoolean("delete_permanent_default", v).apply() }
+    var videoAutoplay: Boolean get() = p.getBoolean("video_autoplay", true)
+        set(v) { p.edit().putBoolean("video_autoplay", v).apply() }
+    var videoLoop: Boolean get() = p.getBoolean("video_loop", false)
+        set(v) { p.edit().putBoolean("video_loop", v).apply() }
     fun hasPin() = p.contains("vaultPinHash")
     fun checkPin(pin: String) = pinHash(p.getString("vaultPinSalt", "") ?: "", pin) == (p.getString("vaultPinHash", "") ?: "")
     fun setPin(pin: String) {
@@ -77,6 +81,21 @@ object MediaRepo {
                     c.getLong(4), c.getInt(5), c.getInt(6), dur, c.getString(7) ?: "", path))
             }
         } catch (e: Exception) { } finally { c?.close() }
+    }
+    /** Item tunggal dari intent VIEW (buka foto/video dari aplikasi File). */
+    fun itemFromUri(ctx: Context, uri: Uri): MediaItem {
+        var name = uri.lastPathSegment ?: "Media"; var size = 0L
+        try {
+            ctx.contentResolver.query(uri, arrayOf(
+                android.provider.OpenableColumns.DISPLAY_NAME,
+                android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) { name = c.getString(0) ?: name; size = c.getLong(1) } }
+        } catch (e: Exception) { }
+        val mime = try { ctx.contentResolver.getType(uri) ?: "" } catch (e: Exception) { "" }
+        val video = mime.startsWith("video") || listOf(".mp4", ".mov", ".mkv", ".webm")
+            .any { name.lowercase().endsWith(it) }
+        return MediaItem(0, uri, name, mime, video,
+            System.currentTimeMillis() / 1000, size, bucket = "Dibuka dari aplikasi lain")
     }
     fun loadTrash(ctx: Context): List<MediaItem> {
         if (Build.VERSION.SDK_INT < 30) return emptyList()
