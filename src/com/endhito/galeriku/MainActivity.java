@@ -143,6 +143,8 @@ public class MainActivity extends Activity {
     private View chromeView;
     private float pageOffset = 0f;
     private ValueAnimator pageAnim;
+    private boolean pageDragging = false;
+    private final List<Runnable> deferredBitmapSwaps = new ArrayList<>();
     private final java.util.LinkedHashMap<String, Bitmap> viewerCache =
             new java.util.LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(
@@ -1697,19 +1699,52 @@ public class MainActivity extends Activity {
     }
 
     private void applyPageOffset() {
+        // Hanya translationX float mentah: tanpa layout, tanpa pembulatan,
+        // tanpa rebind selama drag -> tidak ada getaran.
         int w = pageWidth();
         if (prevPage != null) prevPage.setTranslationX(-w + pageOffset);
         if (curPage != null) curPage.setTranslationX(pageOffset);
         if (nextPage != null) nextPage.setTranslationX(w + pageOffset);
         if (chromeView != null && controlsVisible) {
             float f = Math.min(1f, Math.abs(pageOffset) / Math.max(1f, w));
-            chromeView.setAlpha(1f - 0.75f * f);
+            float alpha = 1f - 0.75f * f;
+            if (Math.abs(chromeView.getAlpha() - alpha) > 0.01f) {
+                chromeView.setAlpha(alpha);
+            }
         }
+    }
+
+    private void setPageLayers(boolean hardware) {
+        int type = hardware ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
+        if (prevPage != null) prevPage.setLayerType(type, null);
+        if (curPage != null) curPage.setLayerType(type, null);
+        if (nextPage != null) nextPage.setLayerType(type, null);
+    }
+
+    /** Tunda ganti bitmap sampai drag/settle selesai agar tidak kedip/getar. */
+    private void deferBitmapSwap(Runnable r) {
+        if (pageDragging || pageAnim != null) deferredBitmapSwaps.add(r);
+        else r.run();
+    }
+
+    private void flushBitmapSwaps() {
+        if (deferredBitmapSwaps.isEmpty()) return;
+        List<Runnable> pending = new ArrayList<>(deferredBitmapSwaps);
+        deferredBitmapSwaps.clear();
+        for (Runnable r : pending) r.run();
     }
 
     /** Jari menggeser halaman: 1:1, rubber-band di ujung daftar. */
     private void onPageDrag(float dx) {
-        if (pageAnim != null) { pageAnim.cancel(); pageAnim = null; }
+        if (!pageDragging) {
+            // sekali saja di awal drag: kunci arah, matikan animasi lain,
+            // naikkan halaman ke hardware layer.
+            pageDragging = true;
+            if (pageAnim != null) { pageAnim.cancel(); pageAnim = null; }
+            if (chromeView != null) chromeView.animate().cancel();
+            viewerBox.animate().cancel();
+            setPageLayers(true);
+        }
         int w = pageWidth();
         boolean noPrev = viewerIndex <= 0;
         boolean noNext = viewerIndex >= viewerList.size() - 1;
@@ -1725,6 +1760,7 @@ public class MainActivity extends Activity {
 
     /** Jari lepas: putuskan halaman tujuan dari jarak + kecepatan, lalu settle. */
     private void onPageEnd(float velocityX) {
+        pageDragging = false;
         int w = pageWidth();
         int dir = 0;
         if (pageOffset < -w * 0.26f || (velocityX < -850f && pageOffset < -dp(18))) dir = 1;
@@ -1765,14 +1801,18 @@ public class MainActivity extends Activity {
     }
 
     private void finishPageSettle(int dir) {
+        pageDragging = false;
+        setPageLayers(false);
         if (dir != 0) {
             viewerIndex += dir;
             pageOffset = 0f;
+            deferredBitmapSwaps.clear();
             showViewerItem();
         } else {
             pageOffset = 0f;
             applyPageOffset();
             if (chromeView != null && controlsVisible) chromeView.setAlpha(1f);
+            flushBitmapSwaps();
         }
     }
 
@@ -1845,7 +1885,10 @@ public class MainActivity extends Activity {
             if (!item.isVideo) preloadPhoto(item, bmp -> {
                 if (bmp != null && item.key().equals(page.getTag())
                         && page.getParent() != null) {
-                    img.setImageBitmap(bmp);
+                    deferBitmapSwap(() -> {
+                        if (item.key().equals(page.getTag())
+                                && page.getParent() != null) img.setImageBitmap(bmp);
+                    });
                 }
             });
         }
@@ -1895,7 +1938,9 @@ public class MainActivity extends Activity {
             preloadPhoto(item, bmp -> {
                 if (bmp != null && viewerBox.getVisibility() == View.VISIBLE
                         && img.getParent() != null) {
-                    img.setBitmapPreserve(bmp);
+                    deferBitmapSwap(() -> {
+                        if (img.getParent() != null) img.setBitmapPreserve(bmp);
+                    });
                 }
             });
         }
@@ -2008,7 +2053,9 @@ public class MainActivity extends Activity {
             gd.onTouchEvent(e);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    down[0] = e.getX(); down[1] = e.getY();
+                    // koordinat mentah layar: lapisan ini ikut bergeser
+                    // bersama halaman, getX() relatif menyebabkan getaran
+                    down[0] = e.getRawX(); down[1] = e.getRawY();
                     paging[0] = false;
                     if (tracker[0] != null) tracker[0].recycle();
                     tracker[0] = VelocityTracker.obtain();
@@ -2016,7 +2063,7 @@ public class MainActivity extends Activity {
                     break;
                 case MotionEvent.ACTION_MOVE: {
                     if (tracker[0] != null) tracker[0].addMovement(e);
-                    float dx = e.getX() - down[0], dy = e.getY() - down[1];
+                    float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
                     if (!paging[0] && Math.abs(dx) > slop
                             && Math.abs(dx) > Math.abs(dy) * 1.35f) {
                         paging[0] = true;
