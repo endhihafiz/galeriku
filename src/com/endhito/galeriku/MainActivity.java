@@ -182,7 +182,7 @@ public class MainActivity extends Activity {
                 int dur = Math.max(1, player.getDuration());
                 seekBar.setMax(dur);
                 if (!seekDragging) seekBar.setProgress(pos);
-                timeLabel.setText(fmtDuration(pos) + " / " + fmtDuration(dur));
+                timeLabel.setText(fmtDuration(pos));
                 if (playBtn != null) {
             setPlayState(playBtn, player.isPlaying());
             pop(playBtn, 0.8f);
@@ -548,6 +548,7 @@ public class MainActivity extends Activity {
             case "heart": return "Favorit";
             case "lock": return "Brankas";
             case "info": return "Detail";
+            case "more_vert": return "Lainnya";
             case "sort": return "Urutkan";
             case "check": return "Terpilih";
             case "play": return "Putar";
@@ -2133,18 +2134,20 @@ public class MainActivity extends Activity {
         box.addView(sectionTitle("Grid"));
         LinearLayout gridRow = row();
         gridRow.setBackground(rounded(pal.surface, 18));
-        gridRow.setPadding(dp(16), dp(6), dp(8), dp(6));
+        gridRow.setGravity(Gravity.CENTER_VERTICAL);
+        gridRow.setPadding(dp(16), dp(10), dp(12), dp(10));
         gridRow.addView(text("Kolom grid", 16, pal.text, false));
         View spring = new View(this);
         gridRow.addView(spring, new LinearLayout.LayoutParams(0, 1, 1f));
-        gridRow.addView(stepButton("−", v -> {
+        gridRow.addView(stepButton("minus", columns > 2, v -> {
             if (columns > 2) { columns--; prefs.edit().putInt("columns", columns).apply(); refreshContent(); }
         }));
-        TextView colVal = text(String.valueOf(columns), 16, pal.text, true);
+        TextView colVal = text(String.valueOf(columns), 17, pal.text, true);
         colVal.setGravity(Gravity.CENTER);
-        colVal.setMinWidth(dp(36));
-        gridRow.addView(colVal);
-        gridRow.addView(stepButton("+", v -> {
+        colVal.setFontFeatureSettings("tnum");
+        gridRow.addView(colVal, new LinearLayout.LayoutParams(dp(40),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        gridRow.addView(stepButton("plus", columns < 5, v -> {
             if (columns < 5) { columns++; prefs.edit().putInt("columns", columns).apply(); refreshContent(); }
         }));
         box.addView(gridRow);
@@ -2183,7 +2186,7 @@ public class MainActivity extends Activity {
         ImageView aboutLogo = new ImageView(this);
         aboutLogo.setImageDrawable(Icons.logo(dp(34)));
         aboutHead.addView(aboutLogo, new LinearLayout.LayoutParams(dp(34), dp(34)));
-        TextView aboutName = text("GaleriKu 1.5", 16, pal.text, true);
+        TextView aboutName = text("GaleriKu 1.6", 16, pal.text, true);
         aboutName.setPadding(dp(11), 0, 0, 0);
         aboutHead.addView(aboutName);
         about.addView(aboutHead);
@@ -2210,18 +2213,20 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private TextView stepButton(String glyph, View.OnClickListener click) {
-        TextView t = text("", 20, pal.text, true);
-        setBtnIcon(t, "−".equals(glyph) || "-".equals(glyph) ? "minus" : "plus",
-                pal.text, 20);
-        t.setCompoundDrawablePadding(0);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(rippleBg(pal.chipBg, 999));
-        pressable(t, 0.88f);
-        t.setOnClickListener(click);
-        t.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
-        t.setContentDescription("minus".equals(glyph) || "−".equals(glyph) ? "Kurangi kolom" : "Tambah kolom");
-        return t;
+    /** Tombol stepper Material: lingkaran 40dp, ikon 20dp tepat di tengah. */
+    private ImageView stepButton(String icon, boolean enabled,
+                                 View.OnClickListener click) {
+        ImageView iv = iconView(icon, enabled ? pal.text : pal.muted, 20);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        iv.setBackground(rippleBg(pal.chipBg, 999));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        iv.setAlpha(enabled ? 1f : 0.35f);
+        iv.setEnabled(enabled);
+        iv.setContentDescription("minus".equals(icon)
+                ? "Kurangi kolom" : "Tambah kolom");
+        pressable(iv, 0.88f);
+        if (enabled) iv.setOnClickListener(click);
+        return iv;
     }
 
     private View statRow(String icon, String label, String value) {
@@ -2805,48 +2810,132 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Scrim gradasi hitam -> transparan (atas) / sebaliknya (bawah). */
+    private GradientDrawable scrim(boolean top) {
+        GradientDrawable g = new GradientDrawable(
+                top ? GradientDrawable.Orientation.TOP_BOTTOM
+                        : GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{Color.argb(190, 0, 0, 0), Color.argb(90, 0, 0, 0),
+                        Color.TRANSPARENT});
+        return g;
+    }
+
+    /** Sel aksi viewer: ikon di atas label, seperti Google Photos. */
+    private LinearLayout viewerAction(String icon, String label,
+                                      View.OnClickListener click) {
+        LinearLayout cell = col();
+        cell.setGravity(Gravity.CENTER);
+        cell.setPadding(dp(4), dp(8), dp(4), dp(6));
+        cell.setMinimumHeight(dp(56));
+        cell.setContentDescription(label);
+        ImageView iv = iconView(icon, Color.WHITE, 24);
+        iv.setTag("actionIcon");
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(24), dp(24));
+        ip.gravity = Gravity.CENTER_HORIZONTAL;
+        cell.addView(iv, ip);
+        TextView t = text(label, 12, Color.WHITE, false);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        t.setPadding(0, dp(3), 0, 0);
+        cell.addView(t);
+        cell.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(Color.argb(70, 255, 255, 255)),
+                null, rounded(Color.WHITE, 16)));
+        pressable(cell, 0.92f);
+        if (click != null) cell.setOnClickListener(click);
+        return cell;
+    }
+
+    /** Menu overflow viewer: semua aksi sekunder di satu tempat. */
+    private void viewerOverflow(final MediaItem item) {
+        final java.util.List<String> labels = new java.util.ArrayList<>();
+        final java.util.List<Runnable> acts = new java.util.ArrayList<>();
+        labels.add("Detail"); acts.add(() -> showDetails(item));
+        if (!item.isVideo && !item.inVault) {
+            labels.add("Edit foto"); acts.add(() -> openEditor(item));
+        }
+        if (!item.inVault) {
+            labels.add("Masukkan ke Brankas");
+            acts.add(() -> vaultDialog(Collections.singletonList(item)));
+        }
+        labels.add("Slideshow"); acts.add(() -> startSlideshowFrom(item));
+        if (item.isVideo) {
+            labels.add("Kecepatan putar (" + speedLabel() + ")");
+            acts.add(() -> { cycleSpeed(); toast("Kecepatan " + speedLabel()); });
+            labels.add("Layar penuh"); acts.add(() -> toggleFullscreen());
+            if (Build.VERSION.SDK_INT >= 26) {
+                labels.add("Picture-in-Picture"); acts.add(() -> enterPip());
+            }
+        }
+        new AnimBuilder()
+                .setTitle(dateLabel(item.dateAdded))
+                .setItems(labels.toArray(new String[0]),
+                        (d, w) -> acts.get(w).run())
+                .show();
+    }
+
+    private String speedLabel() {
+        return (speed == (int) speed ? String.valueOf((int) speed)
+                : String.valueOf(speed).replace('.', ',')) + "×";
+    }
+
     private View buildViewerChrome(final MediaItem item) {
         LinearLayout chrome = col();
         chrome.setTag("chrome");
-        // atas: kembali + judul + detail
+        // atas: kembali + tanggal/album + overflow, di atas scrim gradasi
         LinearLayout top = row();
         top.setTag("chromeTop");
-        top.setBackground(rounded(Color.argb(120, 0, 0, 0), 0));
-        top.setPadding(dp(10), dp(12), dp(10), dp(12));
+        top.setBackground(scrim(true));
+        top.setPadding(dp(6), dp(14), dp(6), dp(30));
         top.addView(iconButton("back", Color.WHITE, v -> closeViewer()));
         LinearLayout titles = col();
-        viewerTitle = text(item.name, 16, Color.WHITE, true);
+        viewerTitle = text(dateLabel(item.dateAdded), 16, Color.WHITE, true);
         viewerTitle.setSingleLine(true);
         viewerTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(viewerTitle);
-        titles.addView(text(dateLabel(item.dateAdded) + " · " + item.bucket,
-                13, Color.argb(210, 255, 255, 255), false));
-        top.addView(titles, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        top.addView(iconButton("info", Color.WHITE, v -> showDetails(item)));
+        titles.addView(text(item.bucket.isEmpty() ? "Galeri" : item.bucket,
+                13, Color.argb(215, 255, 255, 255), false));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tp.leftMargin = dp(4);
+        top.addView(titles, tp);
+        top.addView(iconButton("more_vert", Color.WHITE,
+                v -> viewerOverflow(item)));
         chrome.addView(top);
 
         View spring = new View(this);
         chrome.addView(spring, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // bawah
+        // bawah: scrim gradasi, seek (video) + satu baris aksi
         LinearLayout bottom = col();
         bottom.setTag("chromeBottom");
-        bottom.setBackground(rounded(Color.argb(120, 0, 0, 0), 0));
-        bottom.setPadding(dp(14), dp(10), dp(14), dp(16));
+        bottom.setBackground(scrim(false));
+        bottom.setPadding(dp(14), dp(30), dp(14), dp(14));
 
         if (item.isVideo) {
+            // transport ringkas di tengah: -10, putar/jeda, +10
+            LinearLayout controls = row();
+            controls.setGravity(Gravity.CENTER);
+            controls.addView(viewerBtn("rewind10", v -> seekBy(-10000)));
+            playBtn = viewerBtn("pause", v -> togglePlay());
+            playBtn.setBackground(rounded(Color.argb(90, 0, 0, 0), 999));
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(64), dp(64));
+            pp.leftMargin = dp(18); pp.rightMargin = dp(18);
+            controls.addView(playBtn, pp);
+            controls.addView(viewerBtn("forward10", v -> seekBy(10000)));
+            bottom.addView(controls);
+
             LinearLayout seekRow = row();
-            timeLabel = text("0:00 / " + fmtDuration(item.duration), 13, Color.WHITE, false);
+            seekRow.setGravity(Gravity.CENTER_VERTICAL);
+            timeLabel = text("0:00", 12.5f, Color.WHITE, false);
             seekRow.addView(timeLabel);
             seekBar = new SeekBar(this);
             seekBar.setMax((int) Math.max(1, item.duration));
             seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
                     if (fromUser && videoReady) {
-                        timeLabel.setText(fmtDuration(p) + " / "
-                                + fmtDuration(player.getDuration()));
+                        timeLabel.setText(fmtDuration(p));
                     }
                 }
                 @Override public void onStartTrackingTouch(SeekBar sb) { seekDragging = true; main.removeCallbacks(controlsAutoHide); }
@@ -2859,48 +2948,33 @@ public class MainActivity extends Activity {
             });
             LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            sbp.leftMargin = dp(12);
+            sbp.leftMargin = dp(8); sbp.rightMargin = dp(8);
             seekRow.addView(seekBar, sbp);
+            seekRow.addView(text(fmtDuration(item.duration), 12.5f,
+                    Color.argb(215, 255, 255, 255), false));
             bottom.addView(seekRow);
-
-            LinearLayout controls = row();
-            controls.setGravity(Gravity.CENTER);
-            controls.addView(viewerBtn("prev", v -> viewerStep(-1)));
-            controls.addView(viewerBtn("rewind10", v -> seekBy(-10000)));
-            playBtn = viewerBtn("pause", v -> togglePlay());
-            controls.addView(playBtn);
-            controls.addView(viewerBtn("forward10", v -> seekBy(10000)));
-            controls.addView(viewerBtn("next", v -> viewerStep(1)));
-            bottom.addView(controls);
-
-            LinearLayout extras = row();
-            extras.setGravity(Gravity.CENTER);
-            speedBtn = viewerBtn("1×", v -> cycleSpeed());
-            setBtnIcon(speedBtn, "speed", Color.WHITE, 19);
-            extras.addView(speedBtn);
-            extras.addView(viewerBtn("⛶ Layar penuh", v -> toggleFullscreen()));
-            if (Build.VERSION.SDK_INT >= 26) {
-                extras.addView(viewerBtn("▣ PiP", v -> enterPip()));
-            }
-            bottom.addView(extras);
             videoControls = bottom;
         }
 
+        // satu baris aksi: Favorit, Bagikan, Hapus, Lainnya
         LinearLayout actions = row();
         actions.setGravity(Gravity.CENTER);
-        final TextView favBtn = viewerBtn(
-                favourites.contains(item.key()) ? "♥ Favorit" : "♡ Favorit", null);
-        favBtn.setOnClickListener(v -> {
+        final LinearLayout favCell = viewerAction("heart", "Favorit", null);
+        final ImageView favIcon = (ImageView) favCell.findViewWithTag("actionIcon");
+        final Runnable paintFav = () -> {
+            boolean fav = favourites.contains(item.key());
+            favIcon.setImageDrawable(fav
+                    ? Icons.filled("heart", Color.parseColor("#F43F5E"), dp(24))
+                    : Icons.get("heart", Color.WHITE, dp(24)));
+        };
+        paintFav.run();
+        favCell.setOnClickListener(v -> {
             boolean nowFav = !favourites.remove(item.key());
             if (nowFav) favourites.add(item.key());
             saveFavourites();
             haptic(v);
-            favBtn.setText("Favorit");
-            favBtn.setTextColor(nowFav ? Color.parseColor("#F43F5E") : Color.WHITE);
-            if (nowFav) setBtnIconFilled(favBtn, "heart",
-                    Color.parseColor("#F43F5E"), 20);
-            else setBtnIcon(favBtn, "heart", Color.WHITE, 20);
-            pop(favBtn, 0.78f);
+            paintFav.run();
+            pop(favCell, 0.82f);
             if (nowFav && motion()) {
                 ImageView burst = iconViewFilled("heart",
                         Color.parseColor("#F43F5E"), 88);
@@ -2922,41 +2996,36 @@ public class MainActivity extends Activity {
                         .start();
             }
         });
-        actions.addView(favBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        actions.addView(viewerBtn("⤴ Bagikan", v -> {
+        actions.addView(favCell, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        actions.addView(viewerAction("share", "Bagikan", v -> {
             if (item.inVault) shareVaultItem(item);
             else shareItems(Collections.singletonList(item));
-        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }), new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (item.inVault) {
-            actions.addView(viewerBtn("↩ Pulihkan", v -> {
+            actions.addView(viewerAction("restore", "Pulihkan", v -> {
                 closeViewer();
                 restoreVaultItems(Collections.singletonList(item));
-            }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            actions.addView(viewerBtn("🗑 Hapus permanen", v -> {
+            }), new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            actions.addView(viewerAction("trash", "Hapus", v -> {
                 closeViewer();
                 confirmDeleteVault(Collections.singletonList(item));
-            }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }), new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         } else {
-            actions.addView(viewerBtn("🗑 Hapus", v -> {
+            actions.addView(viewerAction("trash", "Hapus", v -> {
                 closeViewer();
                 deleteItems(Collections.singletonList(item));
-            }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }), new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
+        actions.addView(viewerAction("more_vert", "Lainnya",
+                v -> viewerOverflow(item)),
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         bottom.addView(actions);
-        if (!item.inVault) {
-            LinearLayout actions2 = row();
-            actions2.setGravity(Gravity.CENTER);
-            if (!item.isVideo) {
-                actions2.addView(viewerBtn("✎ Edit", v -> openEditor(item)),
-                        new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            }
-            actions2.addView(viewerBtn("🔒 Brankas", v -> vaultDialog(
-                    Collections.singletonList(item))),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            actions2.addView(viewerBtn("▶ Slideshow", v -> startSlideshowFrom(item)),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            bottom.addView(actions2);
-        }
         chrome.addView(bottom);
         animateIn(top, 40, -18f, 1f);
         animateIn(bottom, 40, 18f, 1f);
