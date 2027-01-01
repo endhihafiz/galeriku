@@ -12,8 +12,8 @@ android {
         applicationId = "com.endhito.galeriku"
         minSdk = 29
         targetSdk = 34
-        versionCode = 8
-        versionName = "2.0"
+        versionCode = 10
+        versionName = "2.1"
     }
     signingConfigs {
         create("release") {
