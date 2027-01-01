@@ -16,10 +16,12 @@ Unduh APK terbaru dari halaman **Releases**.
 - Brankas sidik jari/PIN, folder tersembunyi
 - Cari duplikat dan file besar, editor foto (putar/balik/potong)
 - Kenangan, slideshow, sampah 30 hari di dalam aplikasi
+- Animasi halus di semua layar (transisi, ripple, viewer membesar),
+  ringan karena hanya transform + alpha
 
 ## Cara pasang
 
-1. Unduh `GaleriKu-v1.1.apk` dari Releases ke HP (Android 10 ke atas).
+1. Unduh `GaleriKu-v1.2.apk` dari Releases ke HP (Android 10 ke atas).
 2. Buka file-nya, izinkan pemasangan dari sumber tersebut bila diminta,
    ketuk **Instal**.
 3. Buka GaleriKu, izinkan akses foto dan video.
