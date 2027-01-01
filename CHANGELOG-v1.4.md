@@ -1,6 +1,6 @@
 # GaleriKu v1.4 — Ikon profesional seperti aplikasi resmi
 
-Fokus rilis ini ikonografi: tidak ada lagi emoji/glyph teks sebagai ikon.
+Fokus rilis ini ikonografi dan perbaikan foto bergetar saat digeser.
 
 ## Yang baru
 
@@ -24,6 +24,14 @@ Fokus rilis ini ikonografi: tidak ada lagi emoji/glyph teks sebagai ikon.
   dan hati favorit di grid memakai ikon vektor. Warna mengikuti
   tema terang (biru) dan gelap (kuning), kontras terbaca di
   kedua tema dan di atas foto/video.
+
+- **Foto tidak bergetar lagi saat digeser.** Penyebabnya koordinat
+  sentuh dihitung relatif terhadap halaman yang ikut bergerak,
+  sehingga posisi halaman berosilasi mengikuti dirinya sendiri.
+  Sekarang drag memakai koordinat mentah layar dari titik awal
+  sentuh, translation float tanpa pembulatan/layout, hardware
+  layer selama drag, dan ganti bitmap ditunda sampai geseran
+  selesai. Berlaku untuk foto dan video.
 
 ## Teknis
 
