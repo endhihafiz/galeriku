@@ -119,8 +119,17 @@ adb push seed/foto-11.png seed/foto-12.png /sdcard/Pictures/Screenshots/ >/dev/n
 [ -f seed/foto-besar.jpg ] && adb push seed/foto-besar.jpg /sdcard/DCIM/Camera/ >/dev/null
 [ -f seed/video-01.mp4 ] && adb push seed/video-01.mp4 /sdcard/DCIM/Camera/ >/dev/null
 [ -f seed/video-02.mp4 ] && adb push seed/video-02.mp4 /sdcard/Pictures/GaleriKuUji/ >/dev/null
+for f in /sdcard/Pictures/GaleriKuUji/* /sdcard/DCIM/Camera/* /sdcard/Pictures/Screenshots/*; do
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$f" >/dev/null 2>&1 || true
+done
 adb shell cmd content call --uri content://media --method scan_volume --arg external_primary || true
-sleep 3
+for i in 1 2 3 4 5 6; do
+  sleep 3
+  N=$(adb shell content query --uri content://media/external/images/media --projection _id 2>/dev/null | grep -c "Row:" || true)
+  echo "media terindeks (gambar): $N"
+  [ "${N:-0}" -gt 5 ] && break
+  adb shell cmd content call --uri content://media --method scan_volume --arg external_primary || true
+done
 
 echo "=== pasang aplikasi ==="
 adb install -r build/GaleriKu-ci.apk
