@@ -161,7 +161,8 @@ shot 01b-galeri-terisi 1
 
 echo "=== viewer foto + double-tap zoom ==="
 if tap_el desc "Foto "; then
-  shot 02-viewer-foto 1
+  adb shell input tap 540 1100; sleep 1
+  shot 02-viewer-foto 0
   double_tap 540 1100
   shot 03-viewer-foto-zoom2x 0
   double_tap 540 1100
@@ -181,6 +182,8 @@ if tap_el desc "Video "; then
   back
 fi
 
+adb shell am start -n $PKG/.MainActivity >/dev/null 2>&1 || true
+sleep 2
 echo "=== tab lain (terang) ==="
 tap_el text "Album" akhir || true;   shot 07-album-terang 1
 tap_el text "Favorit" akhir || true; shot 08-favorit-terang 1
@@ -200,7 +203,8 @@ echo "=== mode gelap ==="
 adb shell cmd uimode night yes || true
 sleep 2
 tap_el text "Galeri" akhir || true;  shot 14-galeri-gelap 1
-tap_el desc "Foto " || true;        shot 15-viewer-gelap 1
+tap_el desc "Foto " || true
+adb shell input tap 540 1100; sleep 1; shot 15-viewer-gelap 0
 tap_el desc "Hapus" akhir || true;  shot 15a-dialog-hapus-gelap 1
 tap_el text "Batal" || back
 double_tap 540 1100;                 shot 16-viewer-zoom-gelap 0
