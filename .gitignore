@@ -1,8 +1,6 @@
 build/
-target/
-*.keystore
-*.jks
-*.apk
-*.idsig
-*.class
+app/build/
+.gradle/
 local.properties
+*.keystore
+*.apk
