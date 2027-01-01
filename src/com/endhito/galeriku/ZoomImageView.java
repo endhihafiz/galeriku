@@ -264,8 +264,11 @@ public class ZoomImageView extends ImageView {
             case MotionEvent.ACTION_DOWN: {
                 cancelSettle();
                 activePointerId = e.getPointerId(0);
-                lastX = downX = e.getX();
-                lastY = downY = e.getY();
+                // Koordinat MENTAH layar: view ini ikut bergeser bersama
+                // halaman, jadi getX() relatif berubah saat halaman bergerak
+                // dan membuat foto bergetar (feedback). Raw = stabil.
+                lastX = downX = e.getRawX();
+                lastY = downY = e.getRawY();
                 paging = false;
                 if (velocityTracker != null) velocityTracker.recycle();
                 velocityTracker = android.view.VelocityTracker.obtain();
@@ -284,7 +287,13 @@ public class ZoomImageView extends ImageView {
                 if (velocityTracker != null) velocityTracker.addMovement(e);
                 int idx = e.findPointerIndex(activePointerId);
                 if (idx < 0) break;
-                float x = e.getX(idx), y = e.getY(idx);
+                // posisi jari di layar (mentah), bukan relatif view bergerak
+                float x = e.getRawX(), y = e.getRawY();
+                if (idx != 0) {
+                    // pointer aktif bukan yang pertama: koreksi selisihnya
+                    x += e.getX(idx) - e.getX(0);
+                    y += e.getY(idx) - e.getY(0);
+                }
                 if (!pinching && e.getPointerCount() == 1) {
                     if (scale <= 1.001f) {
                         // tepat 1x: geser halaman mengikuti jari
@@ -316,8 +325,8 @@ public class ZoomImageView extends ImageView {
                     int newIdx = upIdx == 0 ? 1 : 0;
                     if (newIdx < e.getPointerCount()) {
                         activePointerId = e.getPointerId(newIdx);
-                        lastX = e.getX(newIdx);
-                        lastY = e.getY(newIdx);
+                        lastX = e.getRawX() + e.getX(newIdx) - e.getX(0);
+                        lastY = e.getRawY() + e.getY(newIdx) - e.getY(0);
                         downX = lastX;
                         downY = lastY;
                     }
