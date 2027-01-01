@@ -24,9 +24,9 @@ if [ ! -f debug.keystore ]; then
 fi
 echo "6) sign"
 "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --out "$OUT/GaleriKu-v1.2.apk" build/apk/app-aligned.apk
+  --out "$OUT/GaleriKu-v1.3.apk" build/apk/app-aligned.apk
 echo "7) verify"
-"$BT/apksigner" verify --verbose "$OUT/GaleriKu-v1.2.apk" | head -4
-"$BT/aapt" dump badging "$OUT/GaleriKu-v1.2.apk" | head -8
-"$BT/aapt" dump permissions "$OUT/GaleriKu-v1.2.apk"
-ls -lh "$OUT/GaleriKu-v1.2.apk"
+"$BT/apksigner" verify --verbose "$OUT/GaleriKu-v1.3.apk" | head -4
+"$BT/aapt" dump badging "$OUT/GaleriKu-v1.3.apk" | head -8
+"$BT/aapt" dump permissions "$OUT/GaleriKu-v1.3.apk"
+ls -lh "$OUT/GaleriKu-v1.3.apk"
