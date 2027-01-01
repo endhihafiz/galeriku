@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
                 if (!seekDragging) seekBar.setProgress(pos);
                 timeLabel.setText(fmtDuration(pos) + " / " + fmtDuration(dur));
                 if (playBtn != null) {
-            playBtn.setText(player.isPlaying() ? "❚❚" : "▶");
+            setPlayState(playBtn, player.isPlaying());
             pop(playBtn, 0.8f);
         }
             }
@@ -446,6 +446,75 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    // ---------- ikon vektor profesional (lihat Icons.java) ----------
+    private ImageView iconView(String name, int color, float sizeDp) {
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(Icons.get(name, color, dp(sizeDp)));
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        return iv;
+    }
+
+    private ImageView iconViewFilled(String name, int color, float sizeDp) {
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(Icons.filled(name, color, dp(sizeDp)));
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        return iv;
+    }
+
+    /** Pasang ikon vektor di kiri teks tombol. */
+    private void setBtnIcon(TextView t, String name, int color, float sizeDp) {
+        t.setCompoundDrawablesWithIntrinsicBounds(
+                Icons.get(name, color, dp(sizeDp)), null, null, null);
+        t.setCompoundDrawablePadding(dp(7));
+    }
+
+    private void setBtnIconFilled(TextView t, String name, int color, float sizeDp) {
+        t.setCompoundDrawablesWithIntrinsicBounds(
+                Icons.filled(name, color, dp(sizeDp)), null, null, null);
+        t.setCompoundDrawablePadding(dp(7));
+    }
+
+    /** Tombol ikon-saja 44dp, ikon 24dp tepat di tengah. */
+    private ImageView iconButton(String name, int color, View.OnClickListener click) {
+        ImageView iv = iconView(name, color, 24);
+        iv.setPadding(dp(10), dp(10), dp(10), dp(10));
+        iv.setBackground(rippleBg(Color.TRANSPARENT, 999));
+        pressable(iv, 0.88f);
+        if (click != null) iv.setOnClickListener(click);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return iv;
+    }
+
+    /** Petakan glyph lama di awal label ke ikon vektor, kembalikan label bersih. */
+    private String applyGlyphIcon(TextView t, String label, int color, float sizeDp) {
+        String[][] map = {
+            {"🔒", "lock"}, {"🗑", "trash"}, {"🙈", "eye_off"}, {"👁", "eye"},
+            {"⧉", "duplicate"}, {"🗄", "storage"}, {"✨", "sparkles"},
+            {"🔀", "shuffle"}, {"⛶", "fullscreen"}, {"▣", "pip"},
+            {"⤴", "share"}, {"↩", "restore"}, {"✎", "edit"},
+            {"⟳", "rotate"}, {"↔", "flip_h"}, {"↕", "flip_v"},
+            {"⇅", "sort"}, {"▶", "play"}, {"♥", "heart"}, {"♡", "heart"},
+        };
+        for (String[] m : map) {
+            if (label.startsWith(m[0])) {
+                String clean = label.substring(m[0].length()).trim();
+                if ("♥".equals(m[0])) setBtnIconFilled(t, m[1], color, sizeDp);
+                else setBtnIcon(t, m[1], color, sizeDp);
+                return clean;
+            }
+        }
+        return label;
+    }
+
+    private void setPlayState(TextView btn, boolean playing) {
+        if (btn == null) return;
+        btn.setText("");
+        btn.setCompoundDrawablesWithIntrinsicBounds(
+                Icons.filled(playing ? "pause" : "play", Color.WHITE, dp(30)),
+                null, null, null);
+        btn.setCompoundDrawablePadding(0);
+    }
+
     private GradientDrawable rounded(int color, float radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
@@ -535,17 +604,14 @@ public class MainActivity extends Activity {
         boolean headerEntrance = !screenKey().equals(lastScreenKey);
         if (selecting) {
             LinearLayout bar = row();
-            TextView close = text("✕", 20, pal.text, true);
-            close.setPadding(dp(4), dp(6), dp(14), dp(6));
-            close.setOnClickListener(v -> exitSelection());
-            bar.addView(close);
+            bar.addView(iconButton("close", pal.text, v -> exitSelection()));
             bar.addView(text(selection.size() + " dipilih", 18, pal.text, true));
             View spring = new View(this);
             bar.addView(spring, new LinearLayout.LayoutParams(0, 1, 1f));
-            bar.addView(headerAction("🔒", v -> vaultSelectionDialog()));
-            bar.addView(headerAction("♥", v -> favouriteSelection()));
-            bar.addView(headerAction("⤴", v -> shareSelection()));
-            bar.addView(headerAction("🗑", v -> deleteSelection()));
+            bar.addView(headerAction("lock", v -> vaultSelectionDialog()));
+            bar.addView(headerAction("heart", v -> favouriteSelection()));
+            bar.addView(headerAction("share", v -> shareSelection()));
+            bar.addView(headerAction("trash", v -> deleteSelection()));
             headerBox.addView(bar);
             if (!wasSelecting) animateIn(bar, 0, -14f, 0.98f);
             wasSelecting = true;
@@ -553,17 +619,10 @@ public class MainActivity extends Activity {
         }
         LinearLayout top = row();
         if (subScreen != null) {
-            TextView back = text("←", 24, pal.text, true);
-            back.setPadding(0, dp(2), dp(14), dp(2));
-            pressable(back, 0.88f);
-            back.setOnClickListener(v -> leaveSubScreen());
-            top.addView(back);
+            top.addView(iconButton("back", pal.text, v -> leaveSubScreen()));
         } else if (albumFilter != null) {
-            TextView back = text("←", 24, pal.text, true);
-            back.setPadding(0, dp(2), dp(14), dp(2));
-            pressable(back, 0.88f);
-            back.setOnClickListener(v -> { albumFilter = null; refreshContent(); });
-            top.addView(back);
+            top.addView(iconButton("back", pal.text,
+                    v -> { albumFilter = null; refreshContent(); }));
         }
         titleView = text(subScreen != null ? subScreenTitle()
                 : albumFilter != null ? albumFilter
@@ -574,7 +633,7 @@ public class MainActivity extends Activity {
         View spring = new View(this);
         top.addView(spring, new LinearLayout.LayoutParams(0, 1, 1f));
         if (subScreen == null && ("Galeri".equals(tab) || "Favorit".equals(tab) || albumFilter != null)) {
-            top.addView(headerAction("⇅", v -> showSortDialog()));
+            top.addView(headerAction("sort", v -> showSortDialog()));
         }
         // avatar inisial E seperti mockup
         TextView avatar = text("E", 15, pal.onAccent, true);
@@ -593,7 +652,10 @@ public class MainActivity extends Activity {
             searchBox.setTextSize(15);
             searchBox.setSingleLine(true);
             searchBox.setBackground(roundedStroke(pal.surface, pal.border, 999));
-            searchBox.setPadding(dp(18), dp(11), dp(18), dp(11));
+            searchBox.setPadding(dp(16), dp(11), dp(18), dp(11));
+            searchBox.setCompoundDrawablesWithIntrinsicBounds(
+                    Icons.get("search", pal.muted, dp(20)), null, null, null);
+            searchBox.setCompoundDrawablePadding(dp(9));
             if (!query.isEmpty()) searchBox.setText(query);
             LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -618,11 +680,18 @@ public class MainActivity extends Activity {
 
             LinearLayout chips = row();
             chips.setPadding(0, dp(12), 0, dp(2));
-            String[] names = {"Semua", "Foto", "Video", "♥ Favorit"};
+            String[] names = {"Semua", "Foto", "Video", "Favorit"};
             for (String n : names) {
-                final String key = n.replace("♥ ", "");
+                final String key = n;
                 boolean active = key.equals(filter);
                 TextView chip = text(n, 14, active ? pal.onAccent : pal.muted, active);
+                if ("Favorit".equals(n)) {
+                    setBtnIcon(chip, "heart", active ? pal.onAccent : pal.muted, 16);
+                } else if ("Foto".equals(n)) {
+                    setBtnIcon(chip, "image", active ? pal.onAccent : pal.muted, 16);
+                } else if ("Video".equals(n)) {
+                    setBtnIcon(chip, "video", active ? pal.onAccent : pal.muted, 16);
+                }
                 chip.setBackground(rippleBg(active ? pal.accent : pal.chipBg, 999));
                 chip.setPadding(dp(16), dp(8), dp(16), dp(8));
                 LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
@@ -648,19 +717,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    private TextView headerAction(String glyph, View.OnClickListener click) {
-        TextView t = text(glyph, 20, pal.text, false);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(10), dp(6), dp(10), dp(6));
-        t.setBackground(rippleBg(Color.TRANSPARENT, 999));
-        pressable(t, 0.88f);
-        t.setOnClickListener(click);
-        return t;
+    private ImageView headerAction(String icon, View.OnClickListener click) {
+        return iconButton(icon, pal.text, click);
     }
 
     private void buildBottomNav() {
         bottomNav.removeAllViews();
-        String[][] items = {{"▦", "Galeri"}, {"▤", "Album"}, {"♥", "Favorit"}, {"•••", "Lainnya"}};
+        String[][] items = {{"gallery", "Galeri"}, {"albums", "Album"},
+                {"heart", "Favorit"}, {"more", "Lainnya"}};
         int activeIndex = -1;
         for (int i = 0; i < items.length; i++) {
             if (items[i][1].equals(tab) && albumFilter == null) activeIndex = i;
@@ -682,8 +746,9 @@ public class MainActivity extends Activity {
             boolean active = i == activeIndex;
             LinearLayout cell = col();
             cell.setGravity(Gravity.CENTER);
-            TextView icon = text(items[i][0], 20, active ? pal.accent : pal.muted, active);
-            icon.setGravity(Gravity.CENTER);
+            ImageView icon = active
+                    ? iconViewFilled(items[i][0], pal.accent, 24)
+                    : iconView(items[i][0], pal.muted, 24);
             TextView label = text(name, 12, active ? pal.accent : pal.muted, active);
             label.setGravity(Gravity.CENTER);
             cell.addView(icon);
@@ -794,9 +859,8 @@ public class MainActivity extends Activity {
         splash.setBackgroundColor(pal.bg);
         LinearLayout center = col();
         center.setGravity(Gravity.CENTER);
-        TextView mark = text("✿", 54, pal.onAccent, true);
-        mark.setGravity(Gravity.CENTER);
-        mark.setBackground(rounded(pal.accent, 28));
+        ImageView mark = new ImageView(this);
+        mark.setImageDrawable(Icons.logo(dp(96)));
         center.addView(mark, new LinearLayout.LayoutParams(dp(96), dp(96)));
         TextView name = text("GaleriKu", 26, pal.text, true);
         name.setGravity(Gravity.CENTER);
@@ -863,9 +927,8 @@ public class MainActivity extends Activity {
         LinearLayout box = col();
         box.setGravity(Gravity.CENTER);
         box.setPadding(dp(36), dp(24), dp(36), dp(24));
-        TextView mark = text("✿", 44, pal.onAccent, true);
-        mark.setGravity(Gravity.CENTER);
-        mark.setBackground(rounded(pal.accent, 24));
+        ImageView mark = new ImageView(this);
+        mark.setImageDrawable(Icons.logo(dp(84)));
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(84), dp(84));
         mp.gravity = Gravity.CENTER_HORIZONTAL;
         box.addView(mark, mp);
@@ -999,7 +1062,7 @@ public class MainActivity extends Activity {
         if (gridEmpty != null) {
             gridEmpty.setVisibility(result.isEmpty() ? View.VISIBLE : View.GONE);
             gridEmpty.setText("Favorit".equals(filter)
-                    ? "Belum ada favorit.\nKetuk ♡ Favorit saat membuka foto/video."
+                    ? "Belum ada favorit.\nKetuk Favorit saat membuka foto/video."
                     : !query.isEmpty() ? "Tidak ada hasil untuk \u201c" + query + "\u201d"
                     : "Belum ada foto atau video di sini.");
         }
@@ -1177,7 +1240,8 @@ public class MainActivity extends Activity {
         thumbs.load(item, img, Math.max(240, cellPx));
 
         if (item.isVideo) {
-            TextView badge = text("▶ " + fmtDuration(item.duration), 12, Color.WHITE, true);
+            TextView badge = text(fmtDuration(item.duration), 12, Color.WHITE, true);
+            setBtnIconFilled(badge, "play", Color.WHITE, 13);
             badge.setBackground(rounded(Color.argb(150, 0, 0, 0), 999));
             badge.setPadding(dp(9), dp(4), dp(9), dp(4));
             FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
@@ -1187,11 +1251,12 @@ public class MainActivity extends Activity {
             tile.addView(badge, bp);
         }
         if (favourites.contains(item.key())) {
-            TextView heart = text("♥", 15, Color.parseColor("#F43F5E"), true);
-            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ImageView heart = iconViewFilled("heart", Color.parseColor("#F43F5E"), 18);
+            heart.setBackground(rounded(Color.argb(120, 0, 0, 0), 999));
+            heart.setPadding(dp(4), dp(4), dp(4), dp(4));
+            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(dp(26), dp(26));
             hp.gravity = Gravity.TOP | Gravity.END;
-            hp.rightMargin = dp(8); hp.topMargin = dp(5);
+            hp.rightMargin = dp(8); hp.topMargin = dp(8);
             tile.addView(heart, hp);
         }
         if (selecting && selection.contains(item.key())) {
@@ -1200,8 +1265,8 @@ public class MainActivity extends Activity {
                     Color.green(pal.accent), Color.blue(pal.accent)));
             tile.addView(veil, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            TextView check = text("✓", 16, pal.onAccent, true);
-            check.setGravity(Gravity.CENTER);
+            ImageView check = iconView("check", pal.onAccent, 17);
+            check.setPadding(dp(5), dp(5), dp(5), dp(5));
             check.setBackground(rounded(pal.accent, 999));
             FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(dp(28), dp(28));
             cp.gravity = Gravity.TOP | Gravity.START;
@@ -1400,7 +1465,7 @@ public class MainActivity extends Activity {
         card.setOnLongClickListener(v -> {
             new AnimBuilder()
                     .setTitle(entry.getKey())
-                    .setItems(new String[]{"🙈 Sembunyikan folder ini"}, (d, w) -> {
+                    .setItems(new String[]{"Sembunyikan folder ini"}, (d, w) -> {
                         hiddenBuckets.add(entry.getKey());
                         saveHidden();
                         toast("Folder disembunyikan. Kelola di Lainnya.");
@@ -1443,6 +1508,9 @@ public class MainActivity extends Activity {
             final String key = m[0];
             boolean active = key.equals(current);
             TextView seg = text(m[1], 15, active ? pal.onAccent : pal.muted, active);
+            setBtnIcon(seg, "sistem".equals(key) ? "phone"
+                    : "terang".equals(key) ? "sun" : "moon",
+                    active ? pal.onAccent : pal.muted, 17);
             seg.setGravity(Gravity.CENTER);
             seg.setBackground(rippleBg(active ? pal.accent : Color.TRANSPARENT, 999));
             pressable(seg, 0.94f);
@@ -1488,9 +1556,9 @@ public class MainActivity extends Activity {
         LinearLayout stats = col();
         stats.setBackground(rounded(pal.surface, 18));
         stats.setPadding(dp(16), dp(14), dp(16), dp(14));
-        stats.addView(statRow("Foto", photos + " · " + fmtSize(photoBytes)));
-        stats.addView(statRow("Video", videos + " · " + fmtSize(videoBytes)));
-        stats.addView(statRow("Favorit", String.valueOf(favourites.size())));
+        stats.addView(statRow("image", "Foto", photos + " · " + fmtSize(photoBytes)));
+        stats.addView(statRow("video", "Video", videos + " · " + fmtSize(videoBytes)));
+        stats.addView(statRow("heart", "Favorit", String.valueOf(favourites.size())));
         box.addView(stats);
 
         box.addView(sectionTitle("Sampah"));
@@ -1506,7 +1574,14 @@ public class MainActivity extends Activity {
         LinearLayout about = col();
         about.setBackground(rounded(pal.surface, 18));
         about.setPadding(dp(16), dp(14), dp(16), dp(14));
-        about.addView(text("GaleriKu 1.2", 16, pal.text, true));
+        LinearLayout aboutHead = row();
+        ImageView aboutLogo = new ImageView(this);
+        aboutLogo.setImageDrawable(Icons.logo(dp(34)));
+        aboutHead.addView(aboutLogo, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        TextView aboutName = text("GaleriKu 1.4", 16, pal.text, true);
+        aboutName.setPadding(dp(11), 0, 0, 0);
+        aboutHead.addView(aboutName);
+        about.addView(aboutHead);
         TextView desc = text("Galeri foto & video offline. Tanpa akun, "
                 + "tanpa izin internet, semua tetap di HP-mu.", 14, pal.muted, false);
         desc.setPadding(0, dp(4), 0, 0);
@@ -1531,7 +1606,10 @@ public class MainActivity extends Activity {
     }
 
     private TextView stepButton(String glyph, View.OnClickListener click) {
-        TextView t = text(glyph, 20, pal.text, true);
+        TextView t = text("", 20, pal.text, true);
+        setBtnIcon(t, "−".equals(glyph) || "-".equals(glyph) ? "minus" : "plus",
+                pal.text, 20);
+        t.setCompoundDrawablePadding(0);
         t.setGravity(Gravity.CENTER);
         t.setBackground(rippleBg(pal.chipBg, 999));
         pressable(t, 0.88f);
@@ -1540,10 +1618,14 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private View statRow(String label, String value) {
+    private View statRow(String icon, String label, String value) {
         LinearLayout r = row();
         r.setPadding(0, dp(5), 0, dp(5));
-        r.addView(text(label, 15, pal.text, false));
+        r.addView(iconView(icon, pal.accent, 20),
+                new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView lab = text(label, 15, pal.text, false);
+        lab.setPadding(dp(10), 0, 0, 0);
+        r.addView(lab);
         View spring = new View(this);
         r.addView(spring, new LinearLayout.LayoutParams(0, 1, 1f));
         r.addView(text(value, 15, pal.muted, true));
@@ -1768,7 +1850,8 @@ public class MainActivity extends Activity {
             });
         }
         if (item.isVideo) {
-            TextView badge = text("▶ " + fmtDuration(item.duration), 14, Color.WHITE, true);
+            TextView badge = text(fmtDuration(item.duration), 14, Color.WHITE, true);
+            setBtnIconFilled(badge, "play", Color.WHITE, 15);
             badge.setBackground(rounded(Color.argb(150, 0, 0, 0), 999));
             badge.setPadding(dp(12), dp(6), dp(12), dp(6));
             FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
@@ -1875,7 +1958,7 @@ public class MainActivity extends Activity {
                     .withEndAction(() -> poster.setVisibility(View.GONE)).start();
         });
         mp.setOnCompletionListener(m -> {
-            if (playBtn != null) playBtn.setText("▶");
+            setPlayState(playBtn, false);
         });
         mp.setOnErrorListener((m, what, extra) -> {
             toast("Video tidak bisa diputar di sini");
@@ -1917,7 +2000,7 @@ public class MainActivity extends Activity {
                         int target = player.getCurrentPosition() + (right ? 10000 : -10000);
                         target = Math.max(0, Math.min(target, player.getDuration()));
                         player.seekTo(target);
-                        flashSeekHint(right ? "+10 detik »" : "« −10 detik");
+                        flashSeekHint(right ? "+10 detik" : "-10 detik");
                         return true;
                     }
                 });
@@ -2045,11 +2128,7 @@ public class MainActivity extends Activity {
         top.setTag("chromeTop");
         top.setBackground(rounded(Color.argb(120, 0, 0, 0), 0));
         top.setPadding(dp(10), dp(12), dp(10), dp(12));
-        TextView back = text("←", 24, Color.WHITE, true);
-        back.setPadding(dp(8), dp(4), dp(14), dp(4));
-        pressable(back, 0.88f);
-        back.setOnClickListener(v -> closeViewer());
-        top.addView(back);
+        top.addView(iconButton("back", Color.WHITE, v -> closeViewer()));
         LinearLayout titles = col();
         viewerTitle = text(item.name, 16, Color.WHITE, true);
         viewerTitle.setSingleLine(true);
@@ -2059,11 +2138,7 @@ public class MainActivity extends Activity {
                 13, Color.argb(210, 255, 255, 255), false));
         top.addView(titles, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView info = text("ⓘ", 22, Color.WHITE, false);
-        info.setPadding(dp(12), dp(4), dp(8), dp(4));
-        pressable(info, 0.88f);
-        info.setOnClickListener(v -> showDetails(item));
-        top.addView(info);
+        top.addView(iconButton("info", Color.WHITE, v -> showDetails(item)));
         chrome.addView(top);
 
         View spring = new View(this);
@@ -2103,18 +2178,18 @@ public class MainActivity extends Activity {
 
             LinearLayout controls = row();
             controls.setGravity(Gravity.CENTER);
-            controls.addView(viewerBtn("⏮", v -> viewerStep(-1)));
-            controls.addView(viewerBtn("«10", v -> seekBy(-10000)));
-            playBtn = viewerBtn("❚❚", v -> togglePlay());
-            playBtn.setTextSize(30);
+            controls.addView(viewerBtn("prev", v -> viewerStep(-1)));
+            controls.addView(viewerBtn("rewind10", v -> seekBy(-10000)));
+            playBtn = viewerBtn("pause", v -> togglePlay());
             controls.addView(playBtn);
-            controls.addView(viewerBtn("10»", v -> seekBy(10000)));
-            controls.addView(viewerBtn("⏭", v -> viewerStep(1)));
+            controls.addView(viewerBtn("forward10", v -> seekBy(10000)));
+            controls.addView(viewerBtn("next", v -> viewerStep(1)));
             bottom.addView(controls);
 
             LinearLayout extras = row();
             extras.setGravity(Gravity.CENTER);
             speedBtn = viewerBtn("1×", v -> cycleSpeed());
+            setBtnIcon(speedBtn, "speed", Color.WHITE, 19);
             extras.addView(speedBtn);
             extras.addView(viewerBtn("⛶ Layar penuh", v -> toggleFullscreen()));
             if (Build.VERSION.SDK_INT >= 26) {
@@ -2132,12 +2207,15 @@ public class MainActivity extends Activity {
             boolean nowFav = !favourites.remove(item.key());
             if (nowFav) favourites.add(item.key());
             saveFavourites();
-            favBtn.setText(nowFav ? "♥ Favorit" : "♡ Favorit");
+            favBtn.setText("Favorit");
             favBtn.setTextColor(nowFav ? Color.parseColor("#F43F5E") : Color.WHITE);
+            if (nowFav) setBtnIconFilled(favBtn, "heart",
+                    Color.parseColor("#F43F5E"), 20);
+            else setBtnIcon(favBtn, "heart", Color.WHITE, 20);
             pop(favBtn, 0.78f);
             if (nowFav && motion()) {
-                TextView burst = text("♥", 84, Color.parseColor("#F43F5E"), true);
-                burst.setGravity(Gravity.CENTER);
+                ImageView burst = iconViewFilled("heart",
+                        Color.parseColor("#F43F5E"), 88);
                 FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2195,7 +2273,24 @@ public class MainActivity extends Activity {
     }
 
     private TextView viewerBtn(String label, View.OnClickListener click) {
-        TextView t = text(label, 16, Color.WHITE, true);
+        TextView t = text("", 16, Color.WHITE, true);
+        String[] iconOnly = {"prev", "next", "pause", "play"};
+        boolean handled = false;
+        for (String n : iconOnly) {
+            if (n.equals(label)) {
+                t.setCompoundDrawablesWithIntrinsicBounds(
+                        Icons.filled(n, Color.WHITE, dp(26)), null, null, null);
+                t.setCompoundDrawablePadding(0);
+                handled = true;
+            }
+        }
+        if ("rewind10".equals(label) || "forward10".equals(label)) {
+            setBtnIcon(t, label.startsWith("rewind") ? "rewind" : "forward",
+                    Color.WHITE, 22);
+            t.setText("10");
+            handled = true;
+        }
+        if (!handled) t.setText(applyGlyphIcon(t, label, Color.WHITE, 20));
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(16), dp(10), dp(16), dp(10));
         t.setBackground(new RippleDrawable(
@@ -2215,7 +2310,7 @@ public class MainActivity extends Activity {
             }
             player.start();
         }
-        if (playBtn != null) playBtn.setText(player.isPlaying() ? "❚❚" : "▶");
+        if (playBtn != null) setPlayState(playBtn, player.isPlaying());
     }
 
     private void seekBy(int deltaMs) {
@@ -2223,7 +2318,7 @@ public class MainActivity extends Activity {
         int target = Math.max(0, Math.min(
                 player.getCurrentPosition() + deltaMs, player.getDuration()));
         player.seekTo(target);
-        flashSeekHint(deltaMs > 0 ? "+10 detik »" : "« −10 detik");
+        flashSeekHint(deltaMs > 0 ? "+10 detik" : "-10 detik");
     }
 
     private void cycleSpeed() {
@@ -2293,12 +2388,12 @@ public class MainActivity extends Activity {
 
     // ============================================================ v1.1: menu & sub-layar
     private String subScreenTitle() {
-        if ("brankas".equals(subScreen)) return "🔒 Brankas";
+        if ("brankas".equals(subScreen)) return "Brankas";
         if ("sembunyi".equals(subScreen)) return "Folder tersembunyi";
         if ("duplikat".equals(subScreen)) return "Duplikat";
         if ("besar".equals(subScreen)) return "File besar";
         if ("sampah".equals(subScreen)) return "Sampah";
-        if ("kenangan".equals(subScreen)) return "✨ Kenangan";
+        if ("kenangan".equals(subScreen)) return "Kenangan";
         return "Galeri";
     }
 
@@ -2334,10 +2429,13 @@ public class MainActivity extends Activity {
         r.setBackground(rippleBg(pal.surface, 18));
         pressable(r, 0.98f);
         r.setPadding(dp(16), dp(14), dp(16), dp(14));
-        TextView ic = text(icon, 22, pal.accent, true);
-        ic.setGravity(Gravity.CENTER);
-        ic.setBackground(rounded(pal.chipBg, 14));
-        r.addView(ic, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        FrameLayout icBox = new FrameLayout(this);
+        icBox.setBackground(rounded(pal.chipBg, 14));
+        ImageView ic = iconView(icon, pal.accent, 25);
+        FrameLayout.LayoutParams icp = new FrameLayout.LayoutParams(dp(25), dp(25));
+        icp.gravity = Gravity.CENTER;
+        icBox.addView(ic, icp);
+        r.addView(icBox, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout texts = col();
         texts.setPadding(dp(14), 0, dp(8), 0);
         texts.addView(text(title, 16, pal.text, true));
@@ -2346,7 +2444,8 @@ public class MainActivity extends Activity {
         texts.addView(sub);
         r.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        r.addView(text("›", 24, pal.muted, true));
+        r.addView(iconView("chevron", pal.muted, 22),
+                new LinearLayout.LayoutParams(dp(22), dp(22)));
         r.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2357,26 +2456,26 @@ public class MainActivity extends Activity {
 
     private void addFeatureMenu(LinearLayout box) {
         box.addView(sectionTitle("Fitur"));
-        box.addView(menuRow("🔒", "Brankas",
+        box.addView(menuRow("lock", "Brankas",
                 "Foto & video privat, dibuka sidik jari / PIN",
                 v -> ensureVaultAuth(() -> openSubScreen("brankas"))));
-        box.addView(menuRow("🙈", "Folder tersembunyi",
+        box.addView(menuRow("eye_off", "Folder tersembunyi",
                 hiddenBuckets.isEmpty() ? "Sembunyikan folder dari galeri"
                         : hiddenBuckets.size() + " folder disembunyikan",
                 v -> openSubScreen("sembunyi")));
-        box.addView(menuRow("⧉", "Duplikat",
+        box.addView(menuRow("duplicate", "Duplikat",
                 "Cari file kembar, hemat penyimpanan",
                 v -> openSubScreen("duplikat")));
-        box.addView(menuRow("🗄", "File besar",
+        box.addView(menuRow("storage", "File besar",
                 "Video & foto paling besar di HP",
                 v -> openSubScreen("besar")));
-        box.addView(menuRow("🗑", "Sampah",
+        box.addView(menuRow("trash", "Sampah",
                 "Pulihkan atau hapus permanen (30 hari)",
                 v -> openSubScreen("sampah")));
-        box.addView(menuRow("✨", "Kenangan",
+        box.addView(menuRow("sparkles", "Kenangan",
                 "Hari ini di tahun lalu & acak untukmu",
                 v -> openSubScreen("kenangan")));
-        box.addView(menuRow("▶", "Slideshow",
+        box.addView(menuRow("slideshow", "Slideshow",
                 "Putar foto bergantian layar penuh",
                 v -> startSlideshow(visiblePhotos(), 0)));
     }
@@ -2409,9 +2508,9 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         thumbs.load(item, img, 240);
         if (item.isVideo) {
-            TextView b = text("▶", 12, Color.WHITE, true);
+            ImageView b = iconViewFilled("play", Color.WHITE, 14);
             b.setBackground(rounded(Color.argb(150, 0, 0, 0), 999));
-            b.setPadding(dp(7), dp(2), dp(7), dp(2));
+            b.setPadding(dp(5), dp(3), dp(5), dp(3));
             FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             bp.gravity = Gravity.BOTTOM | Gravity.START;
@@ -2431,9 +2530,10 @@ public class MainActivity extends Activity {
         r.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         boolean checked = listSelection.contains(item.key());
-        TextView check = text(checked ? "✓" : "", 16,
-                checked ? pal.onAccent : pal.muted, true);
-        check.setGravity(Gravity.CENTER);
+        ImageView check = checked
+                ? iconView("check", pal.onAccent, 17)
+                : new ImageView(this);
+        check.setPadding(dp(6), dp(6), dp(6), dp(6));
         check.setBackground(checked ? rounded(pal.accent, 999)
                 : roundedStroke(pal.surface, pal.border, 999));
         r.addView(check, new LinearLayout.LayoutParams(dp(30), dp(30)));
@@ -2451,7 +2551,8 @@ public class MainActivity extends Activity {
     }
 
     private TextView primaryButton(String label, View.OnClickListener click) {
-        TextView b = text(label, 16, pal.onAccent, true);
+        TextView b = text("", 16, pal.onAccent, true);
+        b.setText(applyGlyphIcon(b, label, pal.onAccent, 19));
         b.setGravity(Gravity.CENTER);
         b.setBackground(rippleBg(pal.accent, 999));
         pressable(b, 0.94f);
@@ -2461,7 +2562,8 @@ public class MainActivity extends Activity {
     }
 
     private TextView ghostButton(String label, int color, View.OnClickListener click) {
-        TextView b = text(label, 15, color, true);
+        TextView b = text("", 15, color, true);
+        b.setText(applyGlyphIcon(b, label, color, 18));
         b.setGravity(Gravity.CENTER);
         b.setBackground(rippleStrokeBg(pal.surface, pal.border, 999));
         pressable(b, 0.94f);
@@ -2572,7 +2674,7 @@ public class MainActivity extends Activity {
         final EditText field = pinField("PIN brankas");
         box.addView(field);
         new AnimBuilder()
-                .setTitle("🔒 Masukkan PIN")
+                .setTitle("Masukkan PIN")
                 .setView(box)
                 .setPositiveButton("Buka", (d, w) -> {
                     String pin = field.getText().toString();
@@ -2642,7 +2744,7 @@ public class MainActivity extends Activity {
     private void vaultDialog(final List<MediaItem> items) {
         if (items.isEmpty()) return;
         ensureVaultAuth(() -> new AnimBuilder()
-                .setTitle("🔒 Masukkan ke Brankas")
+                .setTitle("Masukkan ke Brankas")
                 .setMessage(items.size() + " item disalin ke ruang privat aplikasi "
                         + "dan tidak tampil di galeri mana pun.")
                 .setPositiveButton("Pindah (asli ke sampah)",
@@ -2773,9 +2875,10 @@ public class MainActivity extends Activity {
         if (!vaultUnlocked) {
             LinearLayout box = scrollBox();
             box.setGravity(Gravity.CENTER);
-            TextView lock = text("🔒", 52, pal.accent, true);
-            lock.setGravity(Gravity.CENTER);
-            box.addView(lock);
+            ImageView lock = iconView("lock", pal.accent, 64);
+            LinearLayout.LayoutParams lkp = new LinearLayout.LayoutParams(dp(64), dp(64));
+            lkp.gravity = Gravity.CENTER_HORIZONTAL;
+            box.addView(lock, lkp);
             TextView t = text("Brankas terkunci", 20, pal.text, true);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(14), 0, dp(18));
@@ -2808,7 +2911,7 @@ public class MainActivity extends Activity {
         box.addView(actions);
         if (vaultItems.isEmpty()) {
             box.addView(emptyText("Brankas kosong.\nPilih foto/video di galeri, "
-                    + "lalu ketuk 🔒 untuk memasukkannya ke sini."));
+                    + "lalu ketuk ikon gembok untuk memasukkannya ke sini."));
             return;
         }
         int cols = Math.max(2, Math.min(4, columns));
@@ -2837,8 +2940,8 @@ public class MainActivity extends Activity {
     private void vaultItemMenu(final MediaItem item) {
         new AnimBuilder()
                 .setTitle(item.name)
-                .setItems(new String[]{"↩ Pulihkan ke galeri", "⤴ Bagikan",
-                        "🗑 Hapus permanen"}, (d, w) -> {
+                .setItems(new String[]{"Pulihkan ke galeri", "Bagikan",
+                        "Hapus permanen"}, (d, w) -> {
                     if (w == 0) restoreVaultItems(Collections.singletonList(item));
                     else if (w == 1) shareVaultItem(item);
                     else confirmDeleteVault(Collections.singletonList(item));
@@ -2955,8 +3058,10 @@ public class MainActivity extends Activity {
                     + (hidden ? " · tersembunyi" : ""), 13, pal.muted, false));
             r.addView(texts, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView toggle = text(hidden ? "👁 Tampilkan" : "🙈 Sembunyikan",
+            TextView toggle = text(hidden ? "Tampilkan" : "Sembunyikan",
                     14, hidden ? pal.accent : pal.muted, true);
+            setBtnIcon(toggle, hidden ? "eye" : "eye_off",
+                    hidden ? pal.accent : pal.muted, 17);
             toggle.setPadding(dp(12), dp(9), dp(12), dp(9));
             toggle.setBackground(rounded(pal.chipBg, 999));
             r.addView(toggle);
@@ -3036,7 +3141,7 @@ public class MainActivity extends Activity {
                     + fmtSize(group.get(0).size) + " per file"));
             for (int i = 0; i < group.size(); i++) {
                 MediaItem item = group.get(i);
-                String meta = (i == 0 ? "★ Simpan · " : "")
+                String meta = (i == 0 ? "Simpan · " : "")
                         + item.bucket + " · " + dateLabel(item.dateAdded)
                         + " · " + fmtSize(item.size);
                 box.addView(mediaListRow(item, meta, () -> refreshContent()));
@@ -3149,10 +3254,11 @@ public class MainActivity extends Activity {
         for (MediaItem it : all) {
             if (listSelection.contains(it.key())) total += it.size;
         }
-        TextView btn = text("🗑 Hapus " + listSelection.size()
+        TextView btn = text("Hapus " + listSelection.size()
                 + " terpilih ke sampah (" + fmtSize(total) + ")",
                 16, Color.WHITE, true);
         btn.setGravity(Gravity.CENTER);
+        setBtnIcon(btn, "trash", Color.WHITE, 19);
         btn.setBackground(rippleBg(pal.danger, 999));
         pressable(btn, 0.97f);
         btn.setPadding(dp(24), dp(15), dp(24), dp(15));
@@ -3209,6 +3315,7 @@ public class MainActivity extends Activity {
             View gap = new View(this);
             actions.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
             TextView delete = text("Hapus permanen", 15, Color.WHITE, true);
+            setBtnIcon(delete, "trash", Color.WHITE, 18);
             delete.setGravity(Gravity.CENTER);
             delete.setBackground(rounded(pal.danger, 999));
             delete.setPadding(dp(20), dp(14), dp(20), dp(14));
@@ -3262,6 +3369,7 @@ public class MainActivity extends Activity {
                         View gap = new View(this);
                         actions.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
                         TextView delete = text("Hapus permanen", 15, Color.WHITE, true);
+                        setBtnIcon(delete, "trash", Color.WHITE, 18);
                         delete.setGravity(Gravity.CENTER);
                         delete.setBackground(rounded(pal.danger, 999));
                         delete.setPadding(dp(20), dp(14), dp(20), dp(14));
@@ -3481,11 +3589,8 @@ public class MainActivity extends Activity {
         top.addView(slideCounter);
         View spring = new View(this);
         top.addView(spring, new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView close = text("✕", 22, Color.WHITE, true);
+        ImageView close = iconButton("close", Color.WHITE, v -> closeSlideshow());
         close.setBackground(rounded(Color.argb(120, 0, 0, 0), 999));
-        close.setPadding(dp(15), dp(7), dp(15), dp(7));
-        pressable(close, 0.9f);
-        close.setOnClickListener(v -> closeSlideshow());
         top.addView(close);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3496,11 +3601,10 @@ public class MainActivity extends Activity {
         bottom.setGravity(Gravity.CENTER);
         bottom.setBackground(rounded(Color.argb(120, 0, 0, 0), 0));
         bottom.setPadding(dp(10), dp(10), dp(10), dp(16));
-        bottom.addView(viewerBtn("⏮", v -> { slideStep(-1); restartSlideTimer(); }));
-        slidePlayBtn = viewerBtn("❚❚", v -> toggleSlidePlay());
-        slidePlayBtn.setTextSize(28);
+        bottom.addView(viewerBtn("prev", v -> { slideStep(-1); restartSlideTimer(); }));
+        slidePlayBtn = viewerBtn("pause", v -> toggleSlidePlay());
         bottom.addView(slidePlayBtn);
-        bottom.addView(viewerBtn("⏭", v -> { slideStep(1); restartSlideTimer(); }));
+        bottom.addView(viewerBtn("next", v -> { slideStep(1); restartSlideTimer(); }));
         final TextView intervalBtn = viewerBtn(slideIntervalSec + " dtk", null);
         intervalBtn.setOnClickListener(v -> {
             slideIntervalSec = slideIntervalSec == 3 ? 5 : slideIntervalSec == 5 ? 10 : 3;
@@ -3508,10 +3612,10 @@ public class MainActivity extends Activity {
             restartSlideTimer();
         });
         bottom.addView(intervalBtn);
-        final TextView shuffleBtn = viewerBtn(slideShuffle ? "🔀 Acak ✓" : "🔀 Acak", null);
+        final TextView shuffleBtn = viewerBtn(slideShuffle ? "🔀 Acak (aktif)" : "🔀 Acak", null);
         shuffleBtn.setOnClickListener(v -> {
             slideShuffle = !slideShuffle;
-            shuffleBtn.setText(slideShuffle ? "🔀 Acak ✓" : "🔀 Acak");
+            shuffleBtn.setText(slideShuffle ? "Acak (aktif)" : "Acak");
             if (slideShuffle) {
                 MediaItem current = slideList.get(slideIndex);
                 Collections.shuffle(slideList, new Random());
@@ -3536,7 +3640,7 @@ public class MainActivity extends Activity {
 
     private void toggleSlidePlay() {
         slidePlaying = !slidePlaying;
-        if (slidePlayBtn != null) slidePlayBtn.setText(slidePlaying ? "❚❚" : "▶");
+        setPlayState(slidePlayBtn, slidePlaying);
         restartSlideTimer();
     }
 
@@ -3638,11 +3742,7 @@ public class MainActivity extends Activity {
         LinearLayout colBox = col();
         LinearLayout top = row();
         top.setPadding(dp(10), dp(12), dp(14), dp(8));
-        TextView close = text("✕", 22, pal.text, true);
-        close.setPadding(dp(10), dp(6), dp(14), dp(6));
-        pressable(close, 0.9f);
-        close.setOnClickListener(v -> closeEditor());
-        top.addView(close);
+        top.addView(iconButton("close", pal.text, v -> closeEditor()));
         LinearLayout titles = col();
         titles.addView(text("Edit foto", 19, pal.text, true));
         titles.addView(text("Disimpan sebagai salinan, asli tidak diubah",
@@ -3697,8 +3797,8 @@ public class MainActivity extends Activity {
 
         LinearLayout sliders = col();
         sliders.setPadding(dp(22), dp(4), dp(22), dp(16));
-        sliders.addView(editorSlider("Geser potongan ↔", true));
-        sliders.addView(editorSlider("Geser potongan ↕", false));
+        sliders.addView(editorSlider("Geser horizontal", true));
+        sliders.addView(editorSlider("Geser vertikal", false));
         colBox.addView(sliders);
 
         editorBox.addView(colBox, new FrameLayout.LayoutParams(
@@ -3720,7 +3820,10 @@ public class MainActivity extends Activity {
     }
 
     private TextView editorTool(String label, View.OnClickListener click) {
-        TextView t = text(label, 14, pal.text, true);
+        TextView t = text("", 14, pal.text, true);
+        String clean = applyGlyphIcon(t, label, pal.text, 18);
+        if ("Atur ulang".equals(clean)) setBtnIcon(t, "reset", pal.text, 18);
+        t.setText(clean);
         t.setGravity(Gravity.CENTER);
         t.setBackground(rippleBg(pal.surface, 999));
         pressable(t, 0.92f);
