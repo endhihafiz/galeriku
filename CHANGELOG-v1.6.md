@@ -16,3 +16,10 @@
 - **Tes visual otomatis (GitHub Actions)**: setiap push menjalankan emulator
   Android sungguhan, membuka semua layar terang/gelap, dan menyimpan
   screenshot sebagai artefak untuk diperiksa sebelum rilis.
+- **Semua dialog Material**: sudut membulat 28dp, warna permukaan
+  mengikuti tema terang/gelap, tipografi rapi, tombol aksen, dialog
+  sambutan berlogo. Tidak ada lagi kotak putih polos di mode gelap.
+- **Pilihan hapus permanen**: dialog hapus menawarkan "Ke sampah" atau
+  "Hapus permanen" (dengan konfirmasi peringatan tidak bisa diurungkan),
+  juga di menu Lainnya viewer. Ada pengaturan "Hapus langsung permanen"
+  di Lainnya bila ingin permanen jadi bawaan.
