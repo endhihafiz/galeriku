@@ -41,7 +41,8 @@ import java.io.File
 import kotlin.math.abs
 
 @Composable
-fun ViewerScreen(st: AppState, onClose: () -> Unit, onDelete: (MediaItem) -> Unit) {
+fun ViewerScreen(st: AppState, onClose: () -> Unit, onDelete: (MediaItem) -> Unit,
+                 onTrash: (List<MediaItem>) -> Unit = {}) {
     val ctx = LocalContext.current
     val items = st.viewerList
     if (items.isEmpty()) { onClose(); return }
@@ -50,8 +51,14 @@ fun ViewerScreen(st: AppState, onClose: () -> Unit, onDelete: (MediaItem) -> Uni
     var zoomed by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<MediaItem?>(null) }
     var menu by remember { mutableStateOf(false) }
+    var bottomMenu by remember { mutableStateOf(false) }
+    var vaultChoice by remember { mutableStateOf(false) }
+    var videoPlaying by remember { mutableStateOf(false) }
+    var favBurst by remember { mutableStateOf(0) }
     val current = items[pager.currentPage.coerceIn(0, items.lastIndex)]
     val scope = rememberCoroutineScope()
+    LaunchedEffect(chrome, videoPlaying, current.isVideo) {
+        if (chrome && videoPlaying && current.isVideo) { delay(3500); chrome = false } }
     androidx.activity.compose.BackHandler { onClose() }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -59,10 +66,12 @@ fun ViewerScreen(st: AppState, onClose: () -> Unit, onDelete: (MediaItem) -> Uni
             userScrollEnabled = !zoomed, beyondViewportPageCount = 1) { page ->
             val item = items[page]
             if (item.isVideo) VideoPage(st, item, page == pager.currentPage,
-                onTap = { chrome = !chrome })
+                onTap = { chrome = !chrome },
+                onPlayingChange = { if (page == pager.currentPage) videoPlaying = it })
             else ZoomablePhoto(item,
                 onTap = { chrome = !chrome },
-                onZoomChange = { if (page == pager.currentPage) zoomed = it })
+                onZoomChange = { if (page == pager.currentPage) zoomed = it },
+                onDismiss = onClose)
         }
         // Chrome atas
         AnimatedVisibility(chrome && !st.activity.inPip, Modifier.align(Alignment.TopCenter),
@@ -89,13 +98,19 @@ fun ViewerScreen(st: AppState, onClose: () -> Unit, onDelete: (MediaItem) -> Uni
                             text = { Text("Edit foto") },
                             leadingIcon = { Icon(Icons.Filled.Edit, null) },
                             onClick = { menu = false; st.editorItem = current })
-                        DropdownMenuItem(text = { Text("Masuk brankas") },
+                        if (!current.inVault) DropdownMenuItem(text = { Text("Masuk brankas") },
                             leadingIcon = { Icon(Icons.Filled.Lock, null) },
+                            onClick = { menu = false; vaultChoice = true })
+                        if (!current.isVideo) DropdownMenuItem(
+                            text = { Text("Jadikan wallpaper") },
+                            leadingIcon = { Icon(Icons.Filled.Wallpaper, null) },
                             onClick = { menu = false
                                 scope.launch { val ok = withContext(Dispatchers.IO) {
-                                    Vault.copyIn(ctx, listOf(current)) }
-                                    st.snackbar = Pair(if (ok.isNotEmpty()) "Disalin ke brankas"
-                                        else "Gagal menyalin ke brankas", null) } })
+                                    setWallpaper(ctx, current) }
+                                    toast(ctx, if (ok) "Wallpaper diganti" else "Gagal mengganti wallpaper") } })
+                        DropdownMenuItem(text = { Text("Buka dengan aplikasi lain") },
+                            leadingIcon = { Icon(Icons.Filled.OpenInNew, null) },
+                            onClick = { menu = false; openWith(ctx, current) })
                         DropdownMenuItem(text = { Text("Slideshow") },
                             leadingIcon = { Icon(Icons.Filled.Slideshow, null) },
                             onClick = { menu = false
@@ -119,25 +134,86 @@ fun ViewerScreen(st: AppState, onClose: () -> Unit, onDelete: (MediaItem) -> Uni
                 horizontalArrangement = Arrangement.SpaceEvenly) {
                 ViewerAction(if (current.key() in st.favourites) Icons.Filled.Favorite
                     else Icons.Filled.FavoriteBorder, "Favorit",
-                    if (current.key() in st.favourites) Color(0xFFF43F5E) else Color.White) {
+                    if (current.key() in st.favourites) Color(0xFFF43F5E) else Color.White,
+                    burstKey = favBurst, modifier = Modifier.weight(1f)) {
+                    if (current.key() !in st.favourites) favBurst++
                     st.toggleFav(current) }
-                ViewerAction(Icons.Filled.Share, "Bagikan") { shareItems(ctx, listOf(current)) }
-                ViewerAction(Icons.Filled.Delete, "Hapus") { onDelete(current) }
+                ViewerAction(Icons.Filled.Share, "Bagikan", modifier = Modifier.weight(1f)) { shareItems(ctx, listOf(current)) }
+                ViewerAction(Icons.Filled.Delete, "Hapus", modifier = Modifier.weight(1f)) { onDelete(current) }
+                Box(Modifier.weight(1f)) {
+                    ViewerAction(Icons.Filled.MoreHoriz, "Lainnya", modifier = Modifier.fillMaxWidth()) { bottomMenu = true }
+                    DropdownMenu(bottomMenu, { bottomMenu = false }) {
+                        if (!current.isVideo) DropdownMenuItem(text = { Text("Edit foto") },
+                            leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                            onClick = { bottomMenu = false; st.editorItem = current })
+                        if (!current.inVault) DropdownMenuItem(text = { Text("Masuk brankas") },
+                            leadingIcon = { Icon(Icons.Filled.Lock, null) },
+                            onClick = { bottomMenu = false; vaultChoice = true })
+                        DropdownMenuItem(text = { Text("Slideshow") },
+                            leadingIcon = { Icon(Icons.Filled.Slideshow, null) },
+                            onClick = { bottomMenu = false
+                                val photos = items.filter { !it.isVideo }
+                                if (photos.isEmpty()) toast(ctx, "Tidak ada foto untuk slideshow")
+                                else { st.slideStart = maxOf(0, photos.indexOf(current))
+                                    st.slideshow = photos } })
+                        if (!current.isVideo) DropdownMenuItem(
+                            text = { Text("Jadikan wallpaper") },
+                            leadingIcon = { Icon(Icons.Filled.Wallpaper, null) },
+                            onClick = { bottomMenu = false
+                                scope.launch { val ok = withContext(Dispatchers.IO) {
+                                    setWallpaper(ctx, current) }
+                                    toast(ctx, if (ok) "Wallpaper diganti" else "Gagal mengganti wallpaper") } })
+                        DropdownMenuItem(text = { Text("Detail") },
+                            leadingIcon = { Icon(Icons.Filled.Info, null) },
+                            onClick = { bottomMenu = false; detail = current })
+                    }
+                }
             }
         }
         detail?.let { DetailDialog(it) { detail = null } }
+        if (vaultChoice) VaultChoiceDialog(1,
+            onDismiss = { vaultChoice = false },
+            onCopy = { vaultChoice = false
+                scope.launch { val ok = withContext(Dispatchers.IO) {
+                    Vault.copyIn(ctx, listOf(current)) }
+                    st.snackbar = Pair(if (ok.isNotEmpty()) "Disalin ke brankas"
+                        else "Gagal menyalin ke brankas", null) } },
+            onMove = { vaultChoice = false
+                scope.launch { val ok = withContext(Dispatchers.IO) {
+                    Vault.copyIn(ctx, listOf(current)) }
+                    if (ok.isNotEmpty()) onTrash(ok)
+                    else st.snackbar = Pair("Gagal memindah ke brankas", null) } })
     }
 }
 
 @Composable
-fun RowScope.ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector,
-                           label: String, tint: Color = Color.White, onClick: () -> Unit) {
-    Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { onClick() }
+fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector,
+                           label: String, tint: Color = Color.White, burstKey: Int = 0,
+                           modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val scale = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(burstKey) { if (burstKey > 0) {
+        scale.animateTo(1.45f, androidx.compose.animation.core.tween(140))
+        scale.animateTo(1f, androidx.compose.animation.core.tween(220)) } }
+    Column(modifier.clip(RoundedCornerShape(16.dp)).clickable { onClick() }
         .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, label, tint = tint)
+        Icon(icon, label, tint = tint, modifier = Modifier.graphicsLayer {
+            scaleX = scale.value; scaleY = scale.value })
         Text(label, color = Color.White, fontSize = 12.sp)
     }
 }
+
+fun openWith(ctx: android.content.Context, item: MediaItem) {
+    val uri = if (item.inVault) VaultProvider.uriFor(File(item.vaultPath)) else item.uri
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, item.mime.ifEmpty { if (item.isVideo) "video/*" else "image/*" })
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    try { ctx.startActivity(Intent.createChooser(intent, "Buka dengan")) }
+    catch (e: Exception) { toast(ctx, "Tidak ada aplikasi lain untuk membuka ini") }
+}
+fun setWallpaper(ctx: android.content.Context, item: MediaItem): Boolean = try {
+    val bmp = decodeScaled(ctx, item, 2400) ?: return false
+    android.app.WallpaperManager.getInstance(ctx).setBitmap(bmp); true
+} catch (e: Exception) { false }
 
 @Composable
 fun DetailDialog(item: MediaItem, onDismiss: () -> Unit) {
@@ -154,8 +230,16 @@ fun DetailDialog(item: MediaItem, onDismiss: () -> Unit) {
             if (item.width > 0) DetailRow("Dimensi", "${item.width} × ${item.height}")
             if (item.isVideo) DetailRow("Durasi", fmtDuration(item.duration))
             DetailRow("Jenis", item.mime.ifEmpty { "-" })
+            if (item.width > 0 && item.height > 0) DetailRow("Resolusi",
+                "%.1f MP".format(item.width.toLong() * item.height / 1_000_000.0))
         } },
-        confirmButton = { Button(onClick = onDismiss) { Text("Tutup") } })
+        confirmButton = { Button(onClick = onDismiss) { Text("Tutup") } },
+        dismissButton = { val ctx = LocalContext.current
+            TextButton(onClick = {
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("nama", item.name))
+                toast(ctx, "Nama disalin") }) { Text("Salin nama") } })
 }
 @Composable
 fun DetailRow(label: String, value: String) {
@@ -165,11 +249,13 @@ fun DetailRow(label: String, value: String) {
 }
 
 @Composable
-fun ZoomablePhoto(item: MediaItem, onTap: () -> Unit, onZoomChange: (Boolean) -> Unit) {
+fun ZoomablePhoto(item: MediaItem, onTap: () -> Unit, onZoomChange: (Boolean) -> Unit,
+                  onDismiss: () -> Unit = {}) {
     val ctx = LocalContext.current
     var scale by remember(item.key()) { mutableStateOf(1f) }
     var offset by remember(item.key()) { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
+    var dragY by remember(item.key()) { mutableStateOf(0f) }
     val animScale = remember { androidx.compose.animation.core.Animatable(1f) }
     val animOffsetX = remember { androidx.compose.animation.core.Animatable(0f) }
     val animOffsetY = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -203,6 +289,14 @@ fun ZoomablePhoto(item: MediaItem, onTap: () -> Unit, onZoomChange: (Boolean) ->
                 })
         }
         .pointerInput(item.key()) {
+            // Geser ke bawah untuk menutup (hanya saat tidak zoom).
+            detectVerticalDragGestures(
+                onDragEnd = { if (dragY > 220f) onDismiss() else dragY = 0f },
+                onDragCancel = { dragY = 0f }) { change, drag ->
+                if (scale <= 1.01f) { dragY = (dragY + drag).coerceAtLeast(0f); change.consume() }
+            }
+        }
+        .pointerInput(item.key()) {
             detectTransformGestures { centroid, pan, zoom, _ ->
                 if (zoom != 1f || scale > 1f) {
                     val newScale = (scale * zoom).coerceIn(1f, 5f)
@@ -219,28 +313,50 @@ fun ZoomablePhoto(item: MediaItem, onTap: () -> Unit, onZoomChange: (Boolean) ->
         AsyncImage(ImageRequest.Builder(ctx).data(item.uri).crossfade(true).build(),
             item.name, Modifier.fillMaxSize().graphicsLayer {
                 scaleX = scale; scaleY = scale
-                translationX = offset.x; translationY = offset.y },
+                translationX = offset.x; translationY = offset.y + dragY
+                alpha = 1f - (dragY / 900f).coerceIn(0f, 0.55f) },
             contentScale = ContentScale.Fit)
     }
 }
 
 @Composable
-fun VideoPage(st: AppState, item: MediaItem, active: Boolean, onTap: () -> Unit) {
+fun VideoPage(st: AppState, item: MediaItem, active: Boolean, onTap: () -> Unit,
+              onPlayingChange: (Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
     val player = remember(item.key()) {
         ExoPlayer.Builder(ctx).build().apply {
             setMediaItem(ExoMediaItem.fromUri(item.uri)); prepare()
-            playWhenReady = active
+            repeatMode = if (st.prefs.videoLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            playWhenReady = active && st.prefs.videoAutoplay
         }
     }
     DisposableEffect(item.key()) { onDispose { player.release() } }
-    LaunchedEffect(active) { if (active) player.play() else player.pause() }
+    LaunchedEffect(active) {
+        if (active && st.prefs.videoAutoplay) player.play() else if (!active) player.pause() }
     var playing by remember { mutableStateOf(true) }
     var position by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(item.duration) }
     var speed by remember { mutableStateOf(1f) }
     var showControls by remember { mutableStateOf(true) }
     var seekHint by remember { mutableStateOf<String?>(null) }
+    var buffering by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf(false) }
+    var muted by remember { mutableStateOf(false) }
+    var scrubbing by remember { mutableStateOf<Float?>(null) }
+    var landscape by remember { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_READY) error = false }
+            override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
+                error = true; buffering = false }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying; onPlayingChange(isPlaying) }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
     LaunchedEffect(active) {
         while (active) { position = player.currentPosition
             if (player.duration > 0) duration = player.duration
@@ -258,6 +374,13 @@ fun VideoPage(st: AppState, item: MediaItem, active: Boolean, onTap: () -> Unit)
                     seekHint = if (delta < 0) "−10 dtk" else "+10 dtk"
                 })
         }, Alignment.Center) {
+        if (buffering && !error) CircularProgressIndicator(color = Color.White)
+        if (error) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Video tidak bisa diputar", color = Color.White, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { error = false; buffering = true; player.prepare(); player.play() }) {
+                Text("Coba lagi") }
+        }
         AndroidView({ c -> PlayerView(c).apply {
             this.player = player; useController = false
             setShutterBackgroundColor(android.graphics.Color.BLACK) } },
@@ -273,9 +396,14 @@ fun VideoPage(st: AppState, item: MediaItem, active: Boolean, onTap: () -> Unit)
             .padding(bottom = 76.dp), enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(fmtDuration(position), color = Color.White, fontSize = 13.sp)
-                    Slider(value = if (duration > 0) position.toFloat() / duration else 0f,
-                        onValueChange = { player.seekTo((it * duration).toLong()) },
+                    Text(fmtDuration(scrubbing?.let { (it * duration).toLong() } ?: position),
+                        color = Color.White, fontSize = 13.sp,
+                        fontWeight = if (scrubbing != null) FontWeight.Bold else FontWeight.Normal)
+                    Slider(value = scrubbing ?: if (duration > 0) position.toFloat() / duration else 0f,
+                        onValueChange = { scrubbing = it },
+                        onValueChangeFinished = {
+                            scrubbing?.let { player.seekTo((it * duration).toLong()) }
+                            scrubbing = null },
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
@@ -294,14 +422,20 @@ fun VideoPage(st: AppState, item: MediaItem, active: Boolean, onTap: () -> Unit)
                     VideoBtn(Icons.Filled.Forward10, "Maju 10 detik") {
                         player.seekTo(player.currentPosition + 10_000) }
                     TextButton(onClick = {
-                        speed = when (speed) { 0.5f -> 1f; 1f -> 1.5f; 1.5f -> 2f; else -> 0.5f }
+                        speed = when (speed) { 0.25f -> 0.5f; 0.5f -> 1f; 1f -> 1.5f; 1.5f -> 2f; else -> 0.25f }
                         player.setPlaybackSpeed(speed) }) {
                         Text("${speed}×", color = Color.White, fontWeight = FontWeight.Bold) }
-                    VideoBtn(Icons.Filled.PictureInPictureAlt, "PiP") { st.activity.enterPip() }
-                    VideoBtn(Icons.Filled.Fullscreen, "Layar penuh") {
-                        st.activity.requestedOrientation =
+                    VideoBtn(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                        if (muted) "Bunyikan" else "Bisukan") {
+                        muted = !muted; player.volume = if (muted) 0f else 1f }
+                    VideoBtn(Icons.Filled.PictureInPictureAlt, "PiP") {
+                        st.activity.enterPip(item.width, item.height) }
+                    VideoBtn(if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                        "Layar penuh") {
+                        landscape = !landscape
+                        st.activity.requestedOrientation = if (landscape)
                             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        toast(ctx, "Putar HP untuk layar penuh; tombol kembali untuk potret") }
+                        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
                 }
             }
         }
