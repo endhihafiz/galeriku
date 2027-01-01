@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +57,7 @@ fun ViewerScreen(st: AppState, onClose: () -> Unit, onDelete: (MediaItem) -> Uni
     var favBurst by remember { mutableStateOf(0) }
     val current = items[pager.currentPage.coerceIn(0, items.lastIndex)]
     val scope = rememberCoroutineScope()
+    LaunchedEffect(pager.currentPage) { zoomed = false }
     LaunchedEffect(chrome, videoPlaying, current.isVideo) {
         if (chrome && videoPlaying && current.isVideo) { delay(3500); chrome = false } }
     androidx.activity.compose.BackHandler { onClose() }
@@ -289,24 +290,75 @@ fun ZoomablePhoto(item: MediaItem, onTap: () -> Unit, onZoomChange: (Boolean) ->
                 })
         }
         .pointerInput(item.key()) {
-            // Geser ke bawah untuk menutup (hanya saat tidak zoom).
-            detectVerticalDragGestures(
-                onDragEnd = { if (dragY > 220f) onDismiss() else dragY = 0f },
-                onDragCancel = { dragY = 0f }) { change, drag ->
-                if (scale <= 1.01f) { dragY = (dragY + drag).coerceAtLeast(0f); change.consume() }
-            }
-        }
-        .pointerInput(item.key()) {
-            detectTransformGestures { centroid, pan, zoom, _ ->
-                if (zoom != 1f || scale > 1f) {
-                    val newScale = (scale * zoom).coerceIn(1f, 5f)
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    // Titik di bawah jari tetap di bawah jari (focal-anchored)
-                    val focal = centroid - center
-                    var newOffset = offset + pan + focal * (1 - newScale / scale)
-                    if (newScale <= 1.01f) { newOffset = Offset.Zero }
-                    scale = newScale; offset = clampOffset(newScale, newOffset)
-                    onZoomChange(scale > 1.01f)
+            // Satu detektor khusus agar tidak berebut dengan HorizontalPager:
+            // - 1 jari & skala 1 & dominan horizontal: TIDAK dikonsumsi -> pager
+            //   menerima geseran untuk next/previous. (detectTransformGestures
+            //   lama menelan pan satu jari sehingga foto tidak bisa digeser.)
+            // - 1 jari & zoom: pan foto, dikonsumsi.
+            // - 1 jari & skala 1 & dominan vertikal ke bawah: geser-tutup.
+            // - 2 jari: cubit zoom focal-anchored, dikonsumsi.
+            val slop = viewConfiguration.touchSlop
+            awaitPointerEventScope {
+                var start: Offset? = null
+                var prev: Offset? = null
+                var prevCentroid: Offset? = null
+                var prevSpan = 0f
+                var dismissing = false
+                var horizontalLocked = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.size >= 2) {
+                        val centroid = pressed.fold(Offset.Zero) { a, c -> a + c.position } /
+                            pressed.size.toFloat()
+                        val span = pressed.maxOf { (it.position - centroid).getDistance() } * 2f
+                        val pc = prevCentroid
+                        if (pc != null && prevSpan > 0f && span > 0f) {
+                            val zoom = span / prevSpan
+                            val pan = centroid - pc
+                            val newScale = (scale * zoom).coerceIn(1f, 5f)
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val focal = centroid - center
+                            var newOffset = offset + pan + focal * (1 - newScale / scale)
+                            if (newScale <= 1.01f) newOffset = Offset.Zero
+                            scale = newScale; offset = clampOffset(newScale, newOffset)
+                            onZoomChange(scale > 1.01f)
+                        }
+                        prevCentroid = centroid; prevSpan = span
+                        start = null; prev = null; dismissing = false; dragY = 0f
+                        pressed.forEach { it.consume() }
+                    } else if (pressed.size == 1) {
+                        prevCentroid = null; prevSpan = 0f
+                        val change = pressed[0]
+                        if (start == null) { start = change.position; prev = change.position }
+                        val delta = change.position - (prev ?: change.position)
+                        val total = change.position - (start ?: change.position)
+                        when {
+                            scale > 1.01f -> {
+                                offset = clampOffset(scale, offset + delta)
+                                change.consume()
+                            }
+                            dismissing -> {
+                                dragY = (dragY + delta.y).coerceAtLeast(0f)
+                                change.consume()
+                            }
+                            horizontalLocked -> Unit // biarkan pager yang menangani
+                            abs(total.x) > slop && abs(total.x) >= abs(total.y) ->
+                                horizontalLocked = true // next/previous: jangan konsumsi
+                            total.y > slop && total.y > abs(total.x) * 1.5f -> {
+                                dismissing = true
+                                dragY = total.y.coerceAtLeast(0f)
+                                change.consume()
+                            }
+                            else -> Unit // belum jelas arahnya: jangan konsumsi
+                        }
+                        prev = change.position
+                    } else {
+                        if (dismissing && dragY > 220f) onDismiss() else dragY = 0f
+                        start = null; prev = null
+                        prevCentroid = null; prevSpan = 0f
+                        dismissing = false; horizontalLocked = false
+                    }
                 }
             }
         }, Alignment.Center) {
