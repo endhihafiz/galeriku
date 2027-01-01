@@ -175,11 +175,23 @@ adb shell cmd uimode night yes || true
 sleep 2
 tap_el text "Galeri" akhir || true;  shot 14-galeri-gelap 1
 tap_el desc "Foto " || true;        shot 15-viewer-gelap 1
+tap_el desc "Hapus" akhir || true;  shot 15a-dialog-hapus-gelap 1
+tap_el text "Batal" || back
 double_tap 540 1100;                 shot 16-viewer-zoom-gelap 0
 back
 tap_el text "Album" akhir || true;   shot 17-album-gelap 1
 tap_el text "Lainnya" akhir || true; shot 18-lainnya-gelap 1
 swipe_up;                            shot 19-lainnya-bawah-gelap 0
+
+echo "=== dialog sambutan gelap ==="
+adb shell pm clear $PKG || true
+adb shell pm grant $PKG android.permission.READ_MEDIA_IMAGES || true
+adb shell pm grant $PKG android.permission.READ_MEDIA_VIDEO || true
+adb shell am start -n $PKG/.MainActivity
+sleep 4
+shot 20-sambutan-gelap 0
+tap_el text "Mulai" || true
+shot 21-galeri-gelap-akhir 1
 
 ls -lh screenshots/
 echo "SELESAI"
