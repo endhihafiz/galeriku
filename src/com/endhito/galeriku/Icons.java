@@ -325,11 +325,10 @@ final class Icons {
                     c.drawCircle(12, 12, 2.6f, st);
                     break;
                 }
-                case "sort":
-                    c.drawLine(7, 4.5f, 7, 18.5f, st);
-                    c.drawPath(path(3.8f, 15.5f, 7, 19.2f, 10.2f, 15.5f), st);
-                    c.drawLine(17, 19.5f, 17, 5.5f, st);
-                    c.drawPath(path(13.8f, 8.5f, 17, 4.8f, 20.2f, 8.5f), st);
+                case "sort": // batang menurun gaya Material
+                    c.drawLine(4, 6, 20, 6, st);
+                    c.drawLine(4, 12, 15, 12, st);
+                    c.drawLine(4, 18, 10, 18, st);
                     break;
                 case "filter":
                     c.drawPath(path(4, 5, 20, 5, 13.8f, 12.8f, 13.8f, 19,
