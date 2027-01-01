@@ -140,7 +140,9 @@ if tap_el desc "Foto "; then
   shot 03-viewer-foto-zoom2x 0
   double_tap 540 1100
   shot 04-viewer-foto-zoom-kembali 0
-  tap_el text "Edit" || tap_el desc "Edit" || true
+  tap_el desc "Lainnya" akhir || true
+  shot 05a-overflow-foto 1
+  tap_el text "Edit foto" || true
   shot 05-editor 2
   back
   back
