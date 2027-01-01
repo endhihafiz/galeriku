@@ -698,7 +698,7 @@ public class MainActivity extends Activity {
         LinearLayout b = row();
         b.setGravity(Gravity.CENTER);
         b.setBackground(rippleBg(bg, 999));
-        b.setPadding(dp(18), 0, dp(18), 0);
+        b.setPadding(dp(16), 0, dp(16), 0);
         b.setMinimumHeight(dp(heightDp));
         if (icon != null) {
             ImageView ic = iconView(icon, fg, 19);
@@ -1077,7 +1077,7 @@ public class MainActivity extends Activity {
                 LinearLayout chip = row();
                 chip.setGravity(Gravity.CENTER);
                 chip.setBackground(rippleBg(active ? pal.accent : pal.chipBg, 999));
-                chip.setPadding(dp(13), 0, dp(13), 0);
+                chip.setPadding(dp(11), 0, dp(11), 0);
                 if (chipIcons[ci] != null) {
                     ImageView ic = iconView(chipIcons[ci],
                             active ? pal.onAccent : pal.muted, 15);
