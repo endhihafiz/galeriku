@@ -64,8 +64,11 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
+import android.view.Surface;
+import android.view.TextureView;
+import android.view.VelocityTracker;
+import android.view.ViewConfiguration;
+import android.graphics.SurfaceTexture;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -134,8 +137,18 @@ public class MainActivity extends Activity {
     private int lastScreenOrder = 0;
     private boolean gridStaggerPending = false;
     private final Set<Integer> animatedGridRows = new HashSet<>();
-    private int viewerStepDir = 0;
     private boolean viewerClosing = false;
+    // pager viewer: halaman prev/current/next berdampingan, geser ikut jari
+    private FrameLayout pageStrip, prevPage, curPage, nextPage;
+    private View chromeView;
+    private float pageOffset = 0f;
+    private ValueAnimator pageAnim;
+    private final java.util.LinkedHashMap<String, Bitmap> viewerCache =
+            new java.util.LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(
+                        java.util.Map.Entry<String, Bitmap> e) { return size() > 6; }
+            };
+    private final ExecutorService viewerIo = Executors.newFixedThreadPool(3);
     private boolean wasSelecting = false;
     private String lastToggledKey = null;
     private ListView gridList;
@@ -505,6 +518,9 @@ public class MainActivity extends Activity {
         viewerBox = new FrameLayout(this);
         viewerBox.setBackgroundColor(Color.BLACK);
         viewerBox.setVisibility(View.GONE);
+        viewerBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            if (r - l != orr - ol) applyPageOffset();
+        });
         root.addView(viewerBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -1539,7 +1555,8 @@ public class MainActivity extends Activity {
         if (index < 0 || list.isEmpty()) return;
         viewerList = new ArrayList<>(list);
         viewerIndex = index;
-        viewerStepDir = 0;
+        controlsVisible = true;
+        pageOffset = 0f;
         viewerClosing = false;
         viewerBox.animate().cancel();
         viewerBox.setVisibility(View.VISIBLE);
@@ -1558,6 +1575,7 @@ public class MainActivity extends Activity {
 
     private void closeViewer() {
         if (viewerClosing) return;
+        if (pageAnim != null) { pageAnim.cancel(); pageAnim = null; }
         stopVideo();
         main.removeCallbacks(seekTicker);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1591,59 +1609,213 @@ public class MainActivity extends Activity {
         videoReady = false;
     }
 
+    private int pageWidth() {
+        int w = viewerBox.getWidth();
+        return w > 0 ? w : getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private void applyPageOffset() {
+        int w = pageWidth();
+        if (prevPage != null) prevPage.setTranslationX(-w + pageOffset);
+        if (curPage != null) curPage.setTranslationX(pageOffset);
+        if (nextPage != null) nextPage.setTranslationX(w + pageOffset);
+        if (chromeView != null && controlsVisible) {
+            float f = Math.min(1f, Math.abs(pageOffset) / Math.max(1f, w));
+            chromeView.setAlpha(1f - 0.75f * f);
+        }
+    }
+
+    /** Jari menggeser halaman: 1:1, rubber-band di ujung daftar. */
+    private void onPageDrag(float dx) {
+        if (pageAnim != null) { pageAnim.cancel(); pageAnim = null; }
+        int w = pageWidth();
+        boolean noPrev = viewerIndex <= 0;
+        boolean noNext = viewerIndex >= viewerList.size() - 1;
+        if ((noPrev && dx > 0) || (noNext && dx < 0)) {
+            float limit = w * 0.32f;
+            pageOffset = Math.signum(dx) * limit
+                    * (1f - (float) Math.exp(-Math.abs(dx) / limit));
+        } else {
+            pageOffset = Math.max(-w, Math.min(w, dx));
+        }
+        applyPageOffset();
+    }
+
+    /** Jari lepas: putuskan halaman tujuan dari jarak + kecepatan, lalu settle. */
+    private void onPageEnd(float velocityX) {
+        int w = pageWidth();
+        int dir = 0;
+        if (pageOffset < -w * 0.26f || (velocityX < -850f && pageOffset < -dp(18))) dir = 1;
+        else if (pageOffset > w * 0.26f || (velocityX > 850f && pageOffset > dp(18))) dir = -1;
+        if (dir != 0 && (viewerIndex + dir < 0
+                || viewerIndex + dir >= viewerList.size())) dir = 0;
+        settlePage(dir, velocityX);
+    }
+
+    private void settlePage(final int dir, float velocityX) {
+        final int w = pageWidth();
+        final float target = dir == 0 ? 0f : -dir * w;
+        if (!motion() || Math.abs(target - pageOffset) < 1f) {
+            pageOffset = target;
+            applyPageOffset();
+            finishPageSettle(dir);
+            return;
+        }
+        if (pageAnim != null) pageAnim.cancel();
+        final float from = pageOffset;
+        float distance = Math.abs(target - from);
+        long duration = (long) Math.max(170,
+                Math.min(380, distance / Math.max(1.6f, Math.abs(velocityX) / 1000f)));
+        pageAnim = ValueAnimator.ofFloat(from, target);
+        pageAnim.setDuration(duration);
+        pageAnim.setInterpolator(EASE_OUT);
+        pageAnim.addUpdateListener(a -> {
+            pageOffset = (Float) a.getAnimatedValue();
+            applyPageOffset();
+        });
+        pageAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                pageAnim = null;
+                finishPageSettle(dir);
+            }
+        });
+        pageAnim.start();
+    }
+
+    private void finishPageSettle(int dir) {
+        if (dir != 0) {
+            viewerIndex += dir;
+            pageOffset = 0f;
+            showViewerItem();
+        } else {
+            pageOffset = 0f;
+            applyPageOffset();
+            if (chromeView != null && controlsVisible) chromeView.setAlpha(1f);
+        }
+    }
+
     private void viewerStep(int dir) {
         int next = viewerIndex + dir;
         if (next < 0 || next >= viewerList.size()) {
             toast(dir > 0 ? "Sudah paling akhir" : "Sudah paling awal");
             return;
         }
-        viewerIndex = next;
-        viewerStepDir = dir;
-        showViewerItem();
+        settlePage(dir, dir * 1400f);
     }
 
     private void showViewerItem() {
         stopVideo();
         main.removeCallbacks(seekTicker);
+        if (pageAnim != null) { pageAnim.cancel(); pageAnim = null; }
+        pageOffset = 0f;
         viewerBox.removeAllViews();
-        controlsVisible = true;
         speed = 1f;
         final MediaItem item = viewerList.get(viewerIndex);
 
-        if (item.isVideo) buildVideoViewer(item);
-        else buildPhotoViewer(item);
-        viewerBox.addView(buildViewerChrome(item), new FrameLayout.LayoutParams(
+        pageStrip = new FrameLayout(this);
+        viewerBox.addView(pageStrip, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (viewerStepDir != 0 && motion()) {
-            viewerBox.animate().cancel();
-            viewerBox.setAlpha(0.45f);
-            viewerBox.setTranslationX(viewerStepDir * dp(44));
-            viewerBox.animate().alpha(1f).translationX(0f)
-                    .setDuration(300).setInterpolator(EASE_OUT).start();
+        prevPage = viewerIndex > 0 ? buildNeighbourPage(viewerList.get(viewerIndex - 1)) : null;
+        nextPage = viewerIndex < viewerList.size() - 1
+                ? buildNeighbourPage(viewerList.get(viewerIndex + 1)) : null;
+        curPage = new FrameLayout(this);
+        curPage.setBackgroundColor(Color.BLACK);
+        if (prevPage != null) pageStrip.addView(prevPage, pageParams());
+        pageStrip.addView(curPage, pageParams());
+        if (nextPage != null) pageStrip.addView(nextPage, pageParams());
+
+        if (item.isVideo) buildVideoViewer(item, curPage);
+        else buildPhotoViewer(item, curPage);
+
+        chromeView = buildViewerChrome(item);
+        viewerBox.addView(chromeView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!controlsVisible) {
+            chromeView.setAlpha(0f);
+            chromeView.setVisibility(View.GONE);
         }
-        viewerStepDir = 0;
+        applyPageOffset();
     }
 
-    private void buildPhotoViewer(final MediaItem item) {
-        final ZoomImageView img = new ZoomImageView(this);
-        img.onSingleTap = () -> toggleControls();
-        img.onSwipe = dir -> viewerStep(dir);
-        viewerBox.addView(img, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        io.execute(() -> {
-            Bitmap bmp = decodeFull(item, 2048);
-            main.post(() -> {
-                if (bmp != null && viewerBox.getVisibility() == View.VISIBLE) {
+    private FrameLayout.LayoutParams pageParams() {
+        return new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    private int viewerDecodePx() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        return Math.max(1080, Math.min(2048, Math.max(dm.widthPixels, dm.heightPixels)));
+    }
+
+    /** Halaman tetangga: poster/thumbnail langsung, foto penuh menyusul dari cache. */
+    private FrameLayout buildNeighbourPage(final MediaItem item) {
+        FrameLayout page = new FrameLayout(this);
+        page.setBackgroundColor(Color.BLACK);
+        page.setTag(item.key());
+        final ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        page.addView(img, pageParams());
+        Bitmap cached = item.isVideo ? null : viewerCache.get(item.key());
+        if (cached != null) {
+            img.setImageBitmap(cached);
+        } else {
+            thumbs.load(item, img, 720);
+            if (!item.isVideo) preloadPhoto(item, bmp -> {
+                if (bmp != null && item.key().equals(page.getTag())
+                        && page.getParent() != null) {
                     img.setImageBitmap(bmp);
-                    img.fitImage();
-                    if (motion()) {
-                        img.setAlpha(0f);
-                        img.animate().alpha(1f).setDuration(280)
-                                .setInterpolator(EASE_OUT).start();
-                    }
                 }
             });
+        }
+        if (item.isVideo) {
+            TextView badge = text("▶ " + fmtDuration(item.duration), 14, Color.WHITE, true);
+            badge.setBackground(rounded(Color.argb(150, 0, 0, 0), 999));
+            badge.setPadding(dp(12), dp(6), dp(12), dp(6));
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bp.gravity = Gravity.CENTER;
+            page.addView(badge, bp);
+        }
+        return page;
+    }
+
+    private interface BitmapCallback { void onBitmap(Bitmap bmp); }
+
+    /** Decode foto layar-penuh di latar, cache 6 terakhir. */
+    private void preloadPhoto(final MediaItem item, final BitmapCallback cb) {
+        Bitmap hit = viewerCache.get(item.key());
+        if (hit != null) { if (cb != null) cb.onBitmap(hit); return; }
+        viewerIo.execute(() -> {
+            Bitmap bmp = decodeFull(item, viewerDecodePx());
+            if (bmp != null) {
+                synchronized (viewerCache) { viewerCache.put(item.key(), bmp); }
+            }
+            if (cb != null) main.post(() -> cb.onBitmap(bmp));
         });
+    }
+
+    private void buildPhotoViewer(final MediaItem item, FrameLayout parent) {
+        final ZoomImageView img = new ZoomImageView(this);
+        img.onSingleTap = () -> toggleControls();
+        img.onPage = new ZoomImageView.PageListener() {
+            @Override public void onDrag(float dx) { onPageDrag(dx); }
+            @Override public void onEnd(float vx) { onPageEnd(vx); }
+        };
+        parent.addView(img, pageParams());
+        Bitmap cached = viewerCache.get(item.key());
+        if (cached != null) {
+            img.setImageBitmap(cached);
+            img.post(img::fitImage);
+        } else {
+            thumbs.load(item, img, 720);
+            img.post(img::fitImage);
+            preloadPhoto(item, bmp -> {
+                if (bmp != null && viewerBox.getVisibility() == View.VISIBLE
+                        && img.getParent() != null) {
+                    img.setBitmapPreserve(bmp);
+                }
+            });
+        }
     }
 
     private Bitmap decodeFull(MediaItem item, int maxPx) {
@@ -1668,58 +1840,79 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void buildVideoViewer(final MediaItem item) {
-        SurfaceView surface = new SurfaceView(this);
+    private void buildVideoViewer(final MediaItem item, FrameLayout parent) {
+        // TextureView (bukan SurfaceView) supaya halaman bisa digeser
+        // mengikuti jari dengan transform GPU tanpa patah-patah.
+        final TextureView texture = new TextureView(this);
         FrameLayout.LayoutParams vp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         vp.gravity = Gravity.CENTER;
-        viewerBox.addView(surface, vp);
+        parent.addView(texture, vp);
+
+        // poster di atas sampai frame pertama siap, tidak ada layar hitam kosong
+        final ImageView poster = new ImageView(this);
+        poster.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        parent.addView(poster, pageParams());
+        thumbs.load(item, poster, 1080);
+
         player = new MediaPlayer();
+        final MediaPlayer mp = player;
         try {
-            player.setDataSource(this, item.uri);
+            mp.setDataSource(this, item.uri);
         } catch (Exception e) {
             toast("Video tidak bisa dibuka");
         }
-        player.setOnPreparedListener(mp -> {
+        mp.setOnPreparedListener(m -> {
+            if (player != m) return;
             videoReady = true;
-            try { mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(speed)); }
+            fitTexture(texture, m.getVideoWidth(), m.getVideoHeight());
+            try { m.setPlaybackParams(m.getPlaybackParams().setSpeed(speed)); }
             catch (Exception ignored) { }
-            mp.start();
+            m.start();
             main.removeCallbacks(seekTicker);
             main.post(seekTicker);
+            poster.animate().alpha(0f).setDuration(220)
+                    .withEndAction(() -> poster.setVisibility(View.GONE)).start();
         });
-        player.setOnCompletionListener(mp -> {
+        mp.setOnCompletionListener(m -> {
             if (playBtn != null) playBtn.setText("▶");
         });
-        player.setOnErrorListener((mp, what, extra) -> {
+        mp.setOnErrorListener((m, what, extra) -> {
             toast("Video tidak bisa diputar di sini");
             return true;
         });
-        surface.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override public void surfaceCreated(SurfaceHolder holder) {
-                if (player != null) {
-                    player.setSurface(holder.getSurface());
+        texture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
+                if (player == mp) {
+                    mp.setSurface(new Surface(st));
                     if (!videoReady) {
-                        try { player.prepareAsync(); } catch (Exception ignored) { }
+                        try { mp.prepareAsync(); } catch (Exception ignored) { }
                     }
                 }
             }
-            @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int ht) { }
-            @Override public void surfaceDestroyed(SurfaceHolder h) {
-                if (player != null) player.setSurface(null);
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { }
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+                if (player == mp) mp.setSurface(null);
+                return true;
             }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture st) { }
         });
 
-        // lapisan sentuh: tap = kontrol, double-tap kiri/kanan = ∓10 detik, fling = berikutnya
+        // lapisan sentuh: tap = kontrol, double-tap kiri/kanan = ∓10 detik,
+        // geser horizontal = halaman mengikuti jari (sama seperti foto)
         View touch = new View(this);
+        final boolean[] paging = {false};
+        final float[] down = new float[2];
+        final VelocityTracker[] tracker = new VelocityTracker[1];
+        final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         final GestureDetector gd = new GestureDetector(this,
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                        toggleControls();
+                        if (!paging[0]) toggleControls();
                         return true;
                     }
                     @Override public boolean onDoubleTap(MotionEvent e) {
-                        if (!videoReady) return true;
+                        if (paging[0] || !videoReady || player == null) return true;
                         boolean right = e.getX() > touch.getWidth() / 2f;
                         int target = player.getCurrentPosition() + (right ? 10000 : -10000);
                         target = Math.max(0, Math.min(target, player.getDuration()));
@@ -1727,18 +1920,46 @@ public class MainActivity extends Activity {
                         flashSeekHint(right ? "+10 detik »" : "« −10 detik");
                         return true;
                     }
-                    @Override public boolean onFling(MotionEvent e1, MotionEvent e2,
-                                                     float vx, float vy) {
-                        if (Math.abs(vx) > 900 && Math.abs(vx) > Math.abs(vy) * 1.8f) {
-                            viewerStep(vx < 0 ? 1 : -1);
-                            return true;
-                        }
-                        return false;
-                    }
                 });
-        touch.setOnTouchListener((v, e) -> gd.onTouchEvent(e));
-        viewerBox.addView(touch, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        touch.setOnTouchListener((v, e) -> {
+            gd.onTouchEvent(e);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down[0] = e.getX(); down[1] = e.getY();
+                    paging[0] = false;
+                    if (tracker[0] != null) tracker[0].recycle();
+                    tracker[0] = VelocityTracker.obtain();
+                    tracker[0].addMovement(e);
+                    break;
+                case MotionEvent.ACTION_MOVE: {
+                    if (tracker[0] != null) tracker[0].addMovement(e);
+                    float dx = e.getX() - down[0], dy = e.getY() - down[1];
+                    if (!paging[0] && Math.abs(dx) > slop
+                            && Math.abs(dx) > Math.abs(dy) * 1.35f) {
+                        paging[0] = true;
+                    }
+                    if (paging[0]) onPageDrag(dx - Math.signum(dx) * slop);
+                    break;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (paging[0]) {
+                        float vx = 0f;
+                        if (tracker[0] != null
+                                && e.getActionMasked() == MotionEvent.ACTION_UP) {
+                            tracker[0].addMovement(e);
+                            tracker[0].computeCurrentVelocity(1000);
+                            vx = tracker[0].getXVelocity();
+                        }
+                        onPageEnd(vx);
+                    }
+                    paging[0] = false;
+                    if (tracker[0] != null) { tracker[0].recycle(); tracker[0] = null; }
+                    break;
+            }
+            return true;
+        });
+        parent.addView(touch, pageParams());
 
         seekHint = text("", 17, Color.WHITE, true);
         seekHint.setGravity(Gravity.CENTER);
@@ -1748,7 +1969,22 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hp.gravity = Gravity.CENTER;
-        viewerBox.addView(seekHint, hp);
+        parent.addView(seekHint, hp);
+    }
+
+    /** Ukuran TextureView pas rasio video di dalam layar (tidak melar). */
+    private void fitTexture(final TextureView texture, final int vw, final int vh) {
+        if (vw <= 0 || vh <= 0) return;
+        texture.post(() -> {
+            View parent = (View) texture.getParent();
+            if (parent == null || parent.getWidth() == 0) return;
+            float scale = Math.min((float) parent.getWidth() / vw,
+                    (float) parent.getHeight() / vh);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    Math.round(vw * scale), Math.round(vh * scale));
+            lp.gravity = Gravity.CENTER;
+            texture.setLayoutParams(lp);
+        });
     }
 
     private void flashSeekHint(String s) {
