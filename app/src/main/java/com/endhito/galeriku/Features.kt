@@ -120,7 +120,8 @@ fun VaultScreen(st: AppState) {
                 verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 itemsIndexed(items, key = { _, it -> it.key() }) { index, item ->
                     Box {
-                        MediaTile(st, item, onClick = { st.openViewer(items, index) }, onLongClick = { })
+                        MediaTile(st, item, onClick = { st.openViewer(items, index) },
+                            onLongClick = { confirmDelete = item })
                         IconButton(onClick = { confirmDelete = item },
                             Modifier.align(Alignment.BottomEnd).size(36.dp)) {
                             Icon(Icons.Filled.MoreVert, "Opsi", tint = Color.White) }
@@ -182,8 +183,14 @@ fun PinDialog(mode: String, st: AppState, onDismiss: () -> Unit, onDone: () -> U
                 pin.length < 4 -> error = "PIN minimal 4 digit."
                 creating && pin != pin2 -> error = "PIN tidak sama, coba lagi."
                 creating -> { st.prefs.setPin(pin); onDone() }
-                st.prefs.checkPin(pin) -> onDone()
-                else -> error = "PIN salah."
+                System.currentTimeMillis() < st.pinLockUntil ->
+                    error = "Terlalu banyak PIN salah. Coba lagi sebentar lagi."
+                st.prefs.checkPin(pin) -> { st.pinFails = 0; onDone() }
+                else -> { st.pinFails++
+                    if (st.pinFails >= 5) { st.pinLockUntil = System.currentTimeMillis() + 30_000
+                        st.pinFails = 0
+                        error = "PIN salah 5 kali. Terkunci 30 detik." }
+                    else error = "PIN salah." }
             } }) { Text(if (creating) "Simpan PIN" else "Buka") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } })
 }
@@ -211,7 +218,7 @@ fun HiddenScreen(st: AppState) {
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(bucket.ifEmpty { "Lainnya" }, fontWeight = FontWeight.SemiBold)
-                        Text("${items.size} item", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Text("${items.size} item · ${fmtSize(items.sumOf { it.size })}", color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp)
                     }
                     Switch(hiddenNow, { hide ->
@@ -293,6 +300,9 @@ fun DuplicatesScreen(st: AppState, onDelete: (List<MediaItem>) -> Unit) {
     var scanned by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var cancelled by remember { mutableStateOf(false) }
+    var keepOldest by remember { mutableStateOf(false) }
+    fun applyKeep(gs: List<List<MediaItem>>, oldest: Boolean): Set<String> =
+        gs.flatMap { g -> if (oldest) g.dropLast(1) else g.drop(1) }.map { it.key() }.toSet()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -320,10 +330,25 @@ fun DuplicatesScreen(st: AppState, onDelete: (List<MediaItem>) -> Unit) {
                                 .sortedByDescending { g -> g.first().size * (g.size - 1) }
                         }
                         groups = result; scanned = true; scanning = false
-                        selected = result.flatMap { it.drop(1) }.map { it.key() }.toSet()
+                        selected = applyKeep(result, keepOldest)
                     }
                 }) { Icon(Icons.Filled.Search, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp)); Text("Pindai") }
+            }
+            if (scanned && groups.isNotEmpty()) Row(
+                Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = !keepOldest, onClick = {
+                    keepOldest = false; selected = applyKeep(groups, false) },
+                    label = { Text("Simpan terbaru", maxLines = 1, softWrap = false) })
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = keepOldest, onClick = {
+                    keepOldest = true; selected = applyKeep(groups, true) },
+                    label = { Text("Simpan terlama", maxLines = 1, softWrap = false) })
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = {
+                    selected = if (selected.size == groups.flatten().size) emptySet()
+                        else groups.flatten().map { it.key() }.toSet() }) {
+                    Text(if (selected.size == groups.flatten().size) "Batalkan semua" else "Pilih semua", maxLines = 1, softWrap = false) }
             }
             if (scanning) Column(Modifier.padding(16.dp)) {
                 LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
@@ -338,7 +363,7 @@ fun DuplicatesScreen(st: AppState, onDelete: (List<MediaItem>) -> Unit) {
                 selected, { item ->
                     selected = if (item.key() in selected) selected - item.key()
                         else selected + item.key() },
-                badge = { item -> if (groups.any { it.first() == item }) "Simpan" else null },
+                badge = { item -> if (groups.any { (if (keepOldest) it.last() else it.first()) == item }) "Simpan" else null },
                 "Tidak ada duplikat", "Tidak ditemukan file kembar. Galerimu rapi!")
         }
         val chosen = groups.flatten().filter { it.key() in selected }
@@ -352,14 +377,30 @@ fun DuplicatesScreen(st: AppState, onDelete: (List<MediaItem>) -> Unit) {
 
 @Composable
 fun LargeFilesScreen(st: AppState, onDelete: (List<MediaItem>) -> Unit) {
-    val items = st.all.filter { it.bucket !in st.hidden && it.size >= 10L * 1024 * 1024 }
+    var thresholdMb by remember { mutableStateOf(10L) }
+    val items = st.all.filter { it.bucket !in st.hidden && it.size >= thresholdMb * 1024 * 1024 }
         .sortedByDescending { it.size }.take(100)
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(10L, 50L, 100L).forEach { mb ->
+                FilterChip(selected = thresholdMb == mb,
+                    onClick = { thresholdMb = mb; selected = emptySet() },
+                    label = { Text("≥ $mb MB", maxLines = 1, softWrap = false) })
+                Spacer(Modifier.width(8.dp)) }
+            Spacer(Modifier.weight(1f))
+            if (items.isNotEmpty()) TextButton(onClick = {
+                selected = if (selected.size == items.size) emptySet()
+                    else items.map { it.key() }.toSet() }) {
+                Text(if (selected.size == items.size) "Batalkan semua" else "Pilih semua", maxLines = 1, softWrap = false) }
+        }
+        Box(Modifier.weight(1f)) {
         PickList(st, listOf("" to items), selected, { item ->
             selected = if (item.key() in selected) selected - item.key() else selected + item.key() },
             badge = { it.bucket }, "Tidak ada file besar",
-            "Tidak ada foto/video 10 MB ke atas di galerimu.")
+            "Tidak ada foto/video $thresholdMb MB ke atas di galerimu.")
+        } }
         val chosen = items.filter { it.key() in selected }
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp)) {
             FloatingDelete(chosen.size,
@@ -380,9 +421,15 @@ fun MemoriesScreen(st: AppState) {
             c.get(Calendar.DAY_OF_MONTH) == now.get(Calendar.DAY_OF_MONTH) &&
             c.get(Calendar.YEAR) < now.get(Calendar.YEAR)
     }
-    val random = remember { pool.shuffled(Random(System.nanoTime())).take(12) }
+    var shuffleSeed by remember { mutableStateOf(System.nanoTime()) }
+    val random = remember(shuffleSeed) { pool.shuffled(Random(shuffleSeed)).take(12) }
     val combined = (onThisDay + random.filter { r -> onThisDay.none { it.key() == r.key() } })
     Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { shuffleSeed = System.nanoTime() }) {
+                Icon(Icons.Filled.Shuffle, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp)); Text("Acak lagi") }
+        }
         if (combined.any { !it.isVideo }) Button(onClick = {
             st.slideStart = 0; st.slideshow = combined.filter { !it.isVideo } },
             Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -443,9 +490,15 @@ fun TrashScreen(st: AppState, reload: () -> Unit) {
     }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Text("Item di sampah otomatis hilang permanen setelah 30 hari.",
-                Modifier.padding(horizontal = 16.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Item di sampah otomatis hilang permanen setelah 30 hari.",
+                    Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                if (items.isNotEmpty()) TextButton(onClick = {
+                    selected = if (selected.size == items.size) emptySet()
+                        else items.map { it.key() }.toSet() }) {
+                    Text(if (selected.size == items.size) "Batalkan semua" else "Pilih semua", maxLines = 1, softWrap = false) }
+            }
             if (loading) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                 CircularProgressIndicator() }
             else PickList(st, listOf("" to items), selected, { item ->
@@ -495,6 +548,43 @@ fun StatsScreen(st: AppState) {
         } }
         item { StatCard("Total penyimpanan galeri", fmtSize(st.all.sumOf { it.size }),
             "${st.all.size} item", Modifier.fillMaxWidth()) }
+        item {
+            val (free, total) = try {
+                val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+                stat.availableBytes to stat.totalBytes
+            } catch (e: Exception) { 0L to 0L }
+            Column {
+                StatCard("Ruang bebas di HP", fmtSize(free),
+                    "dari total ${fmtSize(total)}", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { if (total > 0) 1f - free.toFloat() / total else 0f },
+                    modifier = Modifier.fillMaxWidth().height(8.dp)
+                        .clip(RoundedCornerShape(4.dp)))
+            }
+        }
+        item { Text("Per tahun", style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
+        val byYear = st.all.groupBy {
+            java.util.Calendar.getInstance().apply { timeInMillis = it.dateAdded * 1000 }
+                .get(java.util.Calendar.YEAR) }.entries.sortedByDescending { it.key }
+        val maxYear = byYear.maxOfOrNull { it.value.size } ?: 1
+        items(byYear, key = { it.key }) { (year, items) ->
+            Surface(Modifier.fillMaxWidth(), RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("$year", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Text("${items.size} item · ${fmtSize(items.sumOf { it.size })}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(progress = { items.size.toFloat() / maxYear },
+                        modifier = Modifier.fillMaxWidth().height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)))
+                }
+            }
+        }
         item { Text("Album terbesar", style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
         items(albums.entries.sortedByDescending { e -> e.value.sumOf { it.size } }.take(8),
