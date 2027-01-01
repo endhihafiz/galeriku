@@ -466,10 +466,25 @@ public class MainActivity extends Activity {
         anim.start();
     }
 
+    private void collectTextViews(View v, java.util.List<TextView> out) {
+        if (v instanceof TextView) out.add((TextView) v);
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                collectTextViews(g.getChildAt(i), out);
+            }
+        }
+    }
+
     /** Dialog Material: sudut 28dp, permukaan mengikuti tema terang/gelap,
      *  tipografi dan tombol aksen konsisten, naik halus dari bawah. */
     private class AnimBuilder extends AlertDialog.Builder {
+        private CharSequence dialogTitle;
         AnimBuilder() { super(MainActivity.this); }
+        @Override public AlertDialog.Builder setTitle(CharSequence title) {
+            dialogTitle = title;
+            return super.setTitle(title);
+        }
 
         private ArrayAdapter<String> themedAdapter(CharSequence[] items,
                                                    int layout) {
@@ -534,11 +549,20 @@ public class MainActivity extends Activity {
                         Math.min((int) (screenW * 0.88f), dp(420)),
                         ViewGroup.LayoutParams.WRAP_CONTENT);
             }
-            TextView title = d.findViewById(android.R.id.title);
-            if (title != null) {
-                title.setTextColor(pal.text);
-                title.setTextSize(19);
-                title.setTypeface(Typeface.DEFAULT_BOLD);
+            // id judul AlertDialog platform bukan android.R.id.title;
+            // cari TextView yang teksnya sama dengan judul yang dipasang
+            if (dialogTitle != null && d.getWindow() != null) {
+                java.util.List<TextView> texts = new java.util.ArrayList<>();
+                collectTextViews(d.getWindow().getDecorView(), texts);
+                for (TextView t : texts) {
+                    if (dialogTitle.toString().contentEquals(t.getText())
+                            && !(t instanceof android.widget.Button)) {
+                        t.setTextColor(pal.text);
+                        t.setTextSize(19);
+                        t.setTypeface(Typeface.DEFAULT_BOLD);
+                        break;
+                    }
+                }
             }
             TextView message = d.findViewById(android.R.id.message);
             if (message != null) {
