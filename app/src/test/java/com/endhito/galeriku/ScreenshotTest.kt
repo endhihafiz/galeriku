@@ -55,6 +55,40 @@ class ScreenshotTest {
             DeleteDialog(st, st.all.take(3), {}, {}, {}) } }
     @Test fun dialogSambutanTerang() {
         shot("dialog-sambutan-terang", false) { WelcomeDialog {} } }
+    @Test fun galeriSempitFontBesar() {
+        // 360dp + font 1,3x: chip Favorit tidak boleh membungkus vertikal.
+        paparazzi.unsafeUpdateConfig(DeviceConfig.PIXEL_5.copy(
+            screenWidth = 990, nightMode = NightMode.NIGHT, fontScale = 1.3f))
+        val st = fakeState()
+        paparazzi.snapshot("galeri-sempit-font-besar") {
+            GaleriKuTheme("gelap") {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    MainScaffold(st, {}, {}) } } }
+    }
+    @Test fun semuaSubLayar() {
+        for ((sub, name) in listOf(Sub.Brankas to "brankas", Sub.Tersembunyi to "tersembunyi",
+                Sub.Duplikat to "duplikat", Sub.FileBesar to "file-besar",
+                Sub.Kenangan to "kenangan", Sub.Sampah to "sampah",
+                Sub.Statistik to "statistik")) {
+            val st = fakeState(); st.sub = sub
+            shot("$name-terang", false) { MainScaffold(st, {}, {}) }
+            val st2 = fakeState(); st2.sub = sub
+            shot("$name-gelap", true) { MainScaffold(st2, {}, {}) }
+        }
+    }
+    @Test fun albumTerangFavoritGelap() {
+        val st = fakeState(); st.tab = Tab.Album
+        shot("album-terang", false) { MainScaffold(st, {}, {}) }
+        val st2 = fakeState(); st2.tab = Tab.Favorit
+        st2.favourites = st2.all.take(6).map { it.key() }.toMutableSet()
+        shot("favorit-gelap", true) { MainScaffold(st2, {}, {}) }
+    }
+    @Test fun dialogPinDanIzin() {
+        val st = fakeState()
+        shot("dialog-pin-gelap", true) { PinDialog("masuk", st, {}, {}) }
+        shot("izin-terang", false) { PermissionScreen {} }
+        shot("izin-gelap", true) { PermissionScreen {} }
+    }
     @Test fun navigasiBawah() {
         shot("navigasi-terang", false) { NavPreview() }
         shot("navigasi-gelap", true) { NavPreview() }
