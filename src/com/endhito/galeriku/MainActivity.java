@@ -52,6 +52,7 @@ import android.view.animation.PathInterpolator;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.AbsListView;
+import android.widget.ArrayAdapter;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
@@ -465,20 +466,104 @@ public class MainActivity extends Activity {
         anim.start();
     }
 
-    /** Dialog naik halus dari bawah + scrim memudar (window animation). */
+    /** Dialog Material: sudut 28dp, permukaan mengikuti tema terang/gelap,
+     *  tipografi dan tombol aksen konsisten, naik halus dari bawah. */
     private class AnimBuilder extends AlertDialog.Builder {
         AnimBuilder() { super(MainActivity.this); }
+
+        private ArrayAdapter<String> themedAdapter(CharSequence[] items,
+                                                   int layout) {
+            return new ArrayAdapter<String>(MainActivity.this, layout,
+                    android.R.id.text1,
+                    java.util.Arrays.stream(items)
+                            .map(CharSequence::toString)
+                            .toArray(String[]::new)) {
+                @Override public View getView(int pos, View convert,
+                                              ViewGroup parent) {
+                    View v = super.getView(pos, convert, parent);
+                    TextView t = v.findViewById(android.R.id.text1);
+                    if (t != null) {
+                        t.setTextColor(pal.text);
+                        t.setTextSize(15.5f);
+                        t.setMinHeight(dp(52));
+                        t.setGravity(Gravity.CENTER_VERTICAL);
+                        t.setPadding(dp(24), dp(10), dp(24), dp(10));
+                        if (t instanceof android.widget.CheckedTextView) {
+                            ((android.widget.CheckedTextView) t)
+                                    .setCheckMarkTintList(
+                                            ColorStateList.valueOf(pal.accent));
+                        }
+                    }
+                    return v;
+                }
+            };
+        }
+
+        @Override public AlertDialog.Builder setItems(CharSequence[] items,
+                DialogInterface.OnClickListener listener) {
+            return setAdapter(themedAdapter(items,
+                    android.R.layout.simple_list_item_1), listener);
+        }
+
+        @Override public AlertDialog.Builder setSingleChoiceItems(
+                CharSequence[] items, int checked,
+                DialogInterface.OnClickListener listener) {
+            return setSingleChoiceItems(themedAdapter(items,
+                    android.R.layout.simple_list_item_single_choice),
+                    checked, listener);
+        }
+
         @Override public AlertDialog show() {
             AlertDialog d = create();
-            if (motion() && d.getWindow() != null) {
-                int styleId = getResources().getIdentifier(
-                        "DialogAnim", "style", getPackageName());
-                if (styleId != 0) {
-                    d.getWindow().getAttributes().windowAnimations = styleId;
+            if (d.getWindow() != null) {
+                if (motion()) {
+                    int styleId = getResources().getIdentifier(
+                            "DialogAnim", "style", getPackageName());
+                    if (styleId != 0) {
+                        d.getWindow().getAttributes().windowAnimations = styleId;
+                    }
                 }
+                d.getWindow().setBackgroundDrawable(rounded(pal.surface, 28));
+                d.getWindow().setDimAmount(0.55f);
             }
             d.show();
+            // lebar nyaman: 88% layar, maksimum 420dp
+            if (d.getWindow() != null) {
+                int screenW = getResources().getDisplayMetrics().widthPixels;
+                d.getWindow().setLayout(
+                        Math.min((int) (screenW * 0.88f), dp(420)),
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
+            TextView title = d.findViewById(android.R.id.title);
+            if (title != null) {
+                title.setTextColor(pal.text);
+                title.setTextSize(19);
+                title.setTypeface(Typeface.DEFAULT_BOLD);
+            }
+            TextView message = d.findViewById(android.R.id.message);
+            if (message != null) {
+                message.setTextColor(pal.muted);
+                message.setTextSize(15);
+                message.setLineSpacing(dp(3), 1f);
+            }
+            styleDialogButton(d, DialogInterface.BUTTON_POSITIVE);
+            styleDialogButton(d, DialogInterface.BUTTON_NEGATIVE);
+            styleDialogButton(d, DialogInterface.BUTTON_NEUTRAL);
             return d;
+        }
+
+        private void styleDialogButton(AlertDialog d, int which) {
+            android.widget.Button b = d.getButton(which);
+            if (b == null) return;
+            String label = String.valueOf(b.getText());
+            boolean danger = label.toLowerCase().contains("permanen");
+            b.setTextColor(danger ? pal.danger
+                    : which == DialogInterface.BUTTON_NEGATIVE
+                            ? pal.muted : pal.accent);
+            b.setTextSize(15);
+            b.setTypeface(Typeface.DEFAULT_BOLD);
+            b.setAllCaps(false);
+            b.setMinHeight(dp(48));
         }
     }
 
@@ -1464,6 +1549,7 @@ public class MainActivity extends Activity {
                 if (!prefs.getBoolean("onboarded", false)) {
                     prefs.edit().putBoolean("onboarded", true).apply();
                     new AnimBuilder()
+                            .setIcon(Icons.logo(dp(40)))
                             .setTitle("Selamat datang di GaleriKu")
                             .setMessage("• Ketuk foto/video untuk membuka, geser "
                                     + "kanan-kiri untuk berpindah.\n"
@@ -1913,8 +1999,39 @@ public class MainActivity extends Activity {
         exitSelection();
     }
 
+    /** Hapus dengan pilihan: ke sampah (bawaan) atau permanen langsung. */
     private void deleteItems(final List<MediaItem> items) {
         if (items.isEmpty()) return;
+        if (prefs.getBoolean("delete_permanent_default", false)) {
+            confirmPermanentDelete(items);
+            return;
+        }
+        new AnimBuilder()
+                .setTitle("Hapus " + items.size() + " item?")
+                .setMessage("Pindah ke sampah bisa dipulihkan selama 30 hari. "
+                        + "Hapus permanen langsung hilang selamanya dan "
+                        + "tidak bisa diurungkan.")
+                .setPositiveButton("Ke sampah",
+                        (d, w) -> trashItemsNow(items))
+                .setNeutralButton("Hapus permanen",
+                        (d, w) -> confirmPermanentDelete(items))
+                .setNegativeButton("Batal", null)
+                .show();
+    }
+
+    private void confirmPermanentDelete(final List<MediaItem> items) {
+        new AnimBuilder()
+                .setTitle("Hapus permanen " + items.size() + " item?")
+                .setMessage("Item langsung hilang selamanya dari HP ini, "
+                        + "tidak masuk sampah, dan tidak bisa dipulihkan "
+                        + "atau diurungkan.")
+                .setPositiveButton("Hapus permanen",
+                        (d, w) -> permanentDeleteNow(items))
+                .setNegativeButton("Batal", null)
+                .show();
+    }
+
+    private void trashItemsNow(final List<MediaItem> items) {
         if (Build.VERSION.SDK_INT >= 30) {
             List<Uri> uris = new ArrayList<>();
             for (MediaItem it : items) uris.add(it.uri);
@@ -1927,20 +2044,28 @@ public class MainActivity extends Activity {
                 return;
             } catch (Exception ignored) { }
         }
-        new AnimBuilder()
-                .setTitle("Hapus " + items.size() + " item?")
-                .setMessage("Item akan dihapus dari HP ini.")
-                .setPositiveButton("Hapus", (d, w) -> {
-                    int ok = 0;
-                    for (MediaItem it : items) {
-                        try { ok += getContentResolver().delete(it.uri, null, null); }
-                        catch (Exception ignored) { }
-                    }
-                    toast(ok + " item dihapus");
-                    loadMedia();
-                })
-                .setNegativeButton("Batal", null)
-                .show();
+        permanentDeleteNow(items);
+    }
+
+    private void permanentDeleteNow(final List<MediaItem> items) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            List<Uri> uris = new ArrayList<>();
+            for (MediaItem it : items) uris.add(it.uri);
+            try {
+                android.app.PendingIntent pi = MediaStore.createDeleteRequest(
+                        getContentResolver(), uris);
+                startIntentSenderForResult(pi.getIntentSender(),
+                        REQ_TRASH_DELETE, null, 0, 0, 0);
+                return;
+            } catch (Exception ignored) { }
+        }
+        int ok = 0;
+        for (MediaItem it : items) {
+            try { ok += getContentResolver().delete(it.uri, null, null); }
+            catch (Exception ignored) { }
+        }
+        toast(ok + " item dihapus permanen");
+        loadMedia();
     }
 
     private void deleteSelection() {
@@ -2153,6 +2278,19 @@ public class MainActivity extends Activity {
         box.addView(gridRow);
         box.addView(hintText("Bisa juga cubit (pinch) langsung di grid."));
 
+        box.addView(sectionTitle("Hapus"));
+        boolean permDefault = prefs.getBoolean(
+                "delete_permanent_default", false);
+        box.addView(menuRow("trash", "Hapus langsung permanen",
+                permDefault ? "Aktif: tombol hapus langsung permanen "
+                        + "(tetap ada konfirmasi)"
+                        : "Nonaktif: tombol hapus menawarkan sampah "
+                        + "atau permanen",
+                v -> {
+                    prefs.edit().putBoolean("delete_permanent_default",
+                            !permDefault).apply();
+                    refreshContent();
+                }));
         addFeatureMenu(box);
         box.addView(sectionTitle("Penyimpanan media"));
         int photos = 0, videos = 0;
@@ -2859,6 +2997,12 @@ public class MainActivity extends Activity {
             acts.add(() -> vaultDialog(Collections.singletonList(item)));
         }
         labels.add("Slideshow"); acts.add(() -> startSlideshowFrom(item));
+        if (!item.inVault) {
+            labels.add("Hapus permanen");
+            acts.add(() -> { closeViewer();
+                    confirmPermanentDelete(
+                            Collections.singletonList(item)); });
+        }
         if (item.isVideo) {
             labels.add("Kecepatan putar (" + speedLabel() + ")");
             acts.add(() -> { cycleSpeed(); toast("Kecepatan " + speedLabel()); });
@@ -3578,7 +3722,7 @@ public class MainActivity extends Activity {
                 if (!ok.isEmpty()) {
                     toast(ok.size() + " item masuk brankas"
                             + (failCount > 0 ? ", " + failCount + " gagal" : ""));
-                    if (deleteOriginal) deleteItems(ok);
+                    if (deleteOriginal) trashItemsNow(ok);
                     if ("brankas".equals(subScreen)) showVault();
                 } else {
                     toast("Gagal menyalin ke brankas, file asli tidak diubah");
