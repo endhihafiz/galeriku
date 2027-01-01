@@ -63,19 +63,35 @@ import kotlin.math.abs
 class MainActivity : androidx.fragment.app.FragmentActivity() {
     lateinit var prefs: Prefs
     var inPip by mutableStateOf(false)
+    var pendingViewUri by mutableStateOf<Uri?>(null)
+    var appState: AppState? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        if (intent?.action == Intent.ACTION_VIEW) pendingViewUri = intent.data
         setContent { AppRoot(this) }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) pendingViewUri = intent.data
+    }
+    override fun onStop() {
+        super.onStop()
+        // Brankas terkunci lagi saat aplikasi ditinggal (kecuali PiP).
+        if (!inPip) appState?.vaultUnlocked = false
     }
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
         inPip = isInPictureInPictureMode
     }
-    fun enterPip() {
+    fun enterPip(width: Int = 16, height: Int = 9) {
         if (Build.VERSION.SDK_INT >= 26) {
+            val w = width.coerceIn(1, 10000); val h = height.coerceIn(1, 10000)
+            val ratio = Rational(w, h)
+            val safe = if (ratio.toFloat() in 0.42f..2.39f) ratio else Rational(16, 9)
             try { enterPictureInPictureMode(PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9)).build()) } catch (e: Exception) { }
+                .setAspectRatio(safe).build()) } catch (e: Exception) { }
         }
     }
 }
@@ -112,6 +128,9 @@ class AppState(val activity: MainActivity) {
     var snackbar by mutableStateOf<Pair<String, (() -> Unit)?>?>(null)
     var deleteRequest by mutableStateOf<List<MediaItem>?>(null)
     var welcome by mutableStateOf(false)
+    var limitedAccess by mutableStateOf(false)
+    var pinFails by mutableStateOf(0)
+    var pinLockUntil by mutableStateOf(0L)
 
     fun visible(): List<MediaItem> {
         var list = all.filter { albumFilter != null || it.bucket !in hidden }
@@ -123,7 +142,11 @@ class AppState(val activity: MainActivity) {
         }
         if (query.isNotBlank()) {
             val q = query.lowercase()
-            list = list.filter { (it.name + " " + it.bucket + " " + it.path).lowercase().contains(q) }
+            val monthFmt = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("id", "ID"))
+            list = list.filter {
+                (it.name + " " + it.bucket + " " + it.path + " " +
+                    monthFmt.format(java.util.Date(it.dateAdded * 1000)) + " " +
+                    dateLabel(it.dateAdded)).lowercase().contains(q) }
         }
         return when (sortMode) {
             1 -> list.sortedBy { it.dateAdded }; 2 -> list.sortedBy { it.name.lowercase() }
@@ -141,6 +164,7 @@ class AppState(val activity: MainActivity) {
 @Composable
 fun AppRoot(activity: MainActivity) {
     val st = remember { AppState(activity) }
+    activity.appState = st
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var hasPerm by remember { mutableStateOf(hasMediaPermission(activity)) }
@@ -152,7 +176,19 @@ fun AppRoot(activity: MainActivity) {
             st.all = items; st.loading = false
             if (!st.prefs.onboarded) { st.prefs.onboarded = true; st.welcome = true } }
     }
-    LaunchedEffect(hasPerm) { if (hasPerm) reload() }
+    LaunchedEffect(hasPerm) {
+        st.limitedAccess = hasPerm && Build.VERSION.SDK_INT >= 34 &&
+            neededPermissions().none { ContextCompat.checkSelfPermission(activity, it) ==
+                PackageManager.PERMISSION_GRANTED }
+        if (hasPerm) reload() }
+    // Dibuka dari aplikasi File (intent VIEW): langsung tampilkan medianya.
+    LaunchedEffect(activity.pendingViewUri) {
+        activity.pendingViewUri?.let { uri ->
+            val item = withContext(Dispatchers.IO) { MediaRepo.itemFromUri(ctx, uri) }
+            st.openViewer(listOf(item), 0)
+            activity.pendingViewUri = null
+        }
+    }
 
     // Hapus: trash / permanen lewat IntentSender sistem
     var pendingTrash by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
@@ -209,9 +245,11 @@ fun AppRoot(activity: MainActivity) {
                     st.editorItem != null -> EditorScreen(st, st.editorItem!!) { st.editorItem = null; reload() }
                     st.viewerIndex >= 0 -> ViewerScreen(st,
                         onClose = { st.viewerIndex = -1 },
-                        onDelete = { st.deleteRequest = listOf(it) })
+                        onDelete = { st.deleteRequest = listOf(it) },
+                        onTrash = { items -> trashNow(items); st.viewerIndex = -1 })
                     else -> MainScaffold(st, ::reload,
-                        onDeleteSelected = { items -> st.deleteRequest = items })
+                        onDeleteSelected = { items -> st.deleteRequest = items },
+                        onTrashSelected = { items -> trashNow(items) })
                 }
                 // Snackbar melayang
                 st.snackbar?.let { (msg, action) ->
@@ -288,7 +326,8 @@ fun WelcomeDialog(onDone: () -> Unit) {
 @Composable
 fun DeleteDialog(st: AppState, items: List<MediaItem>, onDismiss: () -> Unit,
                  onTrash: () -> Unit, onPermanent: () -> Unit) {
-    var confirmPermanent by remember { mutableStateOf(st.prefs.deletePermanentDefault) }
+    val vaultOnly = items.all { it.inVault }
+    var confirmPermanent by remember { mutableStateOf(st.prefs.deletePermanentDefault || vaultOnly) }
     if (!confirmPermanent) {
         AlertDialog(onDismissRequest = onDismiss,
             icon = { Icon(Icons.Filled.Delete, null, tint = MaterialTheme.colorScheme.error) },
@@ -305,7 +344,8 @@ fun DeleteDialog(st: AppState, items: List<MediaItem>, onDismiss: () -> Unit,
         AlertDialog(onDismissRequest = onDismiss,
             icon = { Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.error) },
             title = { Text("Hapus permanen?") },
-            text = { Text("${items.size} item akan hilang selamanya dan tidak bisa dipulihkan.") },
+            text = { Text(if (vaultOnly) "${items.size} item akan dihapus permanen dari brankas dan tidak bisa dipulihkan."
+                else "${items.size} item akan hilang selamanya dan tidak bisa dipulihkan.") },
             confirmButton = { Button(onClick = onPermanent,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
                 Text("Ya, hapus permanen") } },
