@@ -1,4 +1,4 @@
-# GaleriKu 1.4
+# GaleriKu 1.5
 
 Galeri foto+video offline untuk Endhito. Package `com.endhito.galeriku`,
 min Android 10 (API 29), target API 34. Tanpa izin internet.
@@ -25,7 +25,7 @@ min Android 10 (API 29), target API 34. Tanpa izin internet.
 
 - v1.2: animasi halus (transisi, indikator nav meluncur, stagger grid).
 - v1.3: geser antar media mengikuti jari 1:1 + zoom focal-anchored.
-- v1.4: ikon profesional — adaptive icon (gunung + matahari + play,
+- v1.5: ikon profesional — adaptive icon (gunung + matahari + play,
   monochrome themed icon) dan satu keluarga ikon vektor grid 24dp
   gaya Material Symbols di semua layar, tanpa emoji/glyph.
-  Pratinjau: `pratinjau-ikon-v1.4.png`. Changelog: `CHANGELOG-v1.4.md`.
+  Pratinjau: `pratinjau-ikon-v1.5.png`. Changelog: `CHANGELOG-v1.5.md`.
