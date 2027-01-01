@@ -39,6 +39,7 @@ public class ZoomImageView extends ImageView {
     private float downX, downY;         // awal sentuh (paging)
     private boolean paging = false;
     private boolean pinching = false;
+    private boolean doubleTapZooming = false;
     private float prevFocusX, prevFocusY;
     private android.view.VelocityTracker velocityTracker;
     private ValueAnimator settleAnim;
@@ -102,6 +103,7 @@ public class ZoomImageView extends ImageView {
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override public boolean onDoubleTap(MotionEvent e) {
                         if (paging || pinching) return true;
+                        doubleTapZooming = true;
                         cancelSettle();
                         if (scale > 1.05f) {
                             animateTo(1f, centerTx(1f), centerTy(1f), 280);
@@ -258,11 +260,14 @@ public class ZoomImageView extends ImageView {
 
     // ------------------------------------------------------------ sentuh
     @Override public boolean onTouchEvent(MotionEvent e) {
+        // Batalkan animasi SEBELUM detector: onDoubleTap berjalan pada
+        // ACTION_DOWN ketukan kedua dan memulai animasi zoom; membatalkan
+        // sesudahnya (di switch) langsung membunuh animasi itu.
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) cancelSettle();
         scaleDetector.onTouchEvent(e);
         gestureDetector.onTouchEvent(e);
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                cancelSettle();
                 activePointerId = e.getPointerId(0);
                 // Koordinat MENTAH layar: view ini ikut bergeser bersama
                 // halaman, jadi getX() relatif berubah saat halaman bergerak
@@ -344,8 +349,11 @@ public class ZoomImageView extends ImageView {
                         vx = velocityTracker.getXVelocity(activePointerId);
                     }
                     onPage.onEnd(vx);
-                } else if (scale > 1.001f) {
+                } else if (scale > 1.001f && !doubleTapZooming) {
                     settleToClamp();
+                }
+                if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    doubleTapZooming = false;
                 }
                 paging = false;
                 activePointerId = MotionEvent.INVALID_POINTER_ID;
